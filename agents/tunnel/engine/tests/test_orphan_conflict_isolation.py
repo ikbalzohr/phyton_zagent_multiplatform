@@ -89,8 +89,24 @@ class OrphanConflictsTests(unittest.TestCase):
                 self.assertFalse(nonblocking_probe(row))
                 self.assertTrue(blocks_service(row, 'zagent_arcmap'))
 
+    def test_canonical_current_mxd_status_is_nonblocking(self):
+        for scope in ("arcmap:inspect", "arcmap:execute"):
+            row = orphan("zagent_arcmap", "arcmap_get_status", canonical=True)
+            context = json.loads(row["execution_context_json"])
+            context["required_scope"] = scope
+            row["execution_context_json"] = json.dumps(context)
+            self.assertTrue(nonblocking_probe(row))
+            self.assertFalse(blocks_service(row, "zagent_arcmap"))
+            for mutation in ({"arguments_json": "{\"unexpected\":true}"},
+                             {"target_device_id": "other"},
+                             {"execution_context_json": "{}"},
+                             {"resource_key": "installation:other"}):
+                invalid = dict(row, **mutation)
+                self.assertFalse(nonblocking_probe(invalid))
+                self.assertTrue(blocks_service(invalid, "zagent_arcmap"))
+
     def test_explicit_inspection_not_blanket_whitelist(self):
-        row = orphan('zagent_arcmap', 'arcmap_get_status', canonical=True)
+        row = orphan('zagent_arcmap', 'arcmap_list_layers', canonical=True)
         self.assertFalse(nonblocking_probe(row))
         self.assertTrue(blocks_service(row, 'zagent_arcmap'))
 

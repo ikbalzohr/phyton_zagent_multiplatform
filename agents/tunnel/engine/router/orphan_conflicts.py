@@ -25,6 +25,9 @@ _FAMILY = {
 # task's scheduler access_mode (legacy commands were all scheduled as write).
 _SAFE_PROBES = {
     ("zagent_arcmap", "arcmap_ping"): (frozenset({"arcmap:inspect", "arcmap:execute"}), "arcmap"),
+    # CURRENT MXD metadata only; no save, edit, refresh or export.
+    ("zagent_arcmap", "arcmap_get_status"): (
+        frozenset({"arcmap:inspect", "arcmap:execute"}), "arcmap"),
     ("zagent_arcmap", "arcmap_execution_capabilities"): (
         frozenset({"arcmap:inspect", "arcmap:execute"}), "arcmap"),
     ("zagent_arcmap", "arcmap_stage3_health"): (
