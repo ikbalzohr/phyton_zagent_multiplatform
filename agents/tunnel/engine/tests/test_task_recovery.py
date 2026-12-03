@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 from router import server
+from router import task_recovery
 from router.access import AuthContext, AuthorizationError, ResourceAuthorizer
 from router.execution_context import new_context, scheduler_meta
 from router.identity import Placement
@@ -66,6 +67,28 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['isError'])
         return json.loads(result['content'][0]['text'])
 
+    async def writer_row(self, task_id, *, stale=True):
+        """A Files exec writer orphan with a matching write context."""
+        stamp = time.time() - 7200 if stale else time.time()
+        context = dict(self.context, task_id=task_id, public_tool='files_exec_command',
+                       required_scope='files:execute', effective_access='write',
+                       scopes=['files:read', 'files:write', 'files:execute'])
+        base = await self.orch.journal.get(self.task_id)
+        return dict(base, task_id=task_id, tool_name='files_exec_command',
+                    service_id='zagent_files', arguments_json='{}',
+                    created_at=stamp, updated_at=stamp, started_at=stamp,
+                    execution_context_json=json.dumps(context))
+
+    async def writer_auth_and_grant(self, *, with_search):
+        """Auth + grant for a stale-writer recovery; with_search=False proves files_search is not required."""
+        tools = {'files_exec_command'} | ({'files_search'} if with_search else set())
+        writer_auth = AuthContext('p', 'ws', frozenset({'files:read', 'files:write', 'files:execute'}),
+                                  frozenset(tools), '1', time.time() + 300)
+        self.grant['scopes'] = ['files:read', 'files:write', 'files:execute']
+        self.grant['tools'] = sorted(tools)
+        self.config['tool_policy']['files_exec_command'] = {'scope': 'files:execute', 'enabled': True}
+        return writer_auth
+
 
     async def test_owner_only_reconciliation_diagnostics_without_files_backend(self):
         before = await self.orch.journal.get(self.task_id)
@@ -121,8 +144,11 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_write_orphan_is_diagnostic_only_never_automatically_recovered(self):
         row = await self.orch.journal.get(self.task_id)
         write_id = 'tsk_'+'e'*32
+        # Recent timestamps: this writer is still inside the 1-hour window,
+        # so it must stay manual_owner_reconciliation_required.
         other = dict(row, task_id=write_id, tool_name='files_exec_command',
-                     service_id='zagent_files', arguments_json='{}')
+                     service_id='zagent_files', arguments_json='{}',
+                     created_at=time.time(), updated_at=time.time(), started_at=time.time())
         await self.orch.journal.create(other)
         response = await self.rpc('tools/call', {
             'name': 'zagent_reconciliation_status', 'arguments': {}})
@@ -131,6 +157,66 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(statuses[write_id], 'manual_owner_reconciliation_required')
         self.assertEqual((await self.orch.journal.get(write_id))['state'], 'orphaned')
         self.assertEqual((await self.orch.journal.get(self.task_id))['state'], 'orphaned')
+
+    async def test_stale_files_writer_is_diagnostic_review_plan(self):
+        write_id = 'tsk_'+'e'*32
+        await self.orch.journal.create(await self.writer_row(write_id, stale=True))
+        response = await self.rpc('tools/call', {
+            'name': 'zagent_reconciliation_status', 'arguments': {}})
+        value = self.value(response)
+        statuses = {t['task_id']: t['recovery'] for t in value['tasks']}
+        self.assertEqual(statuses[write_id], 'review_stale_writer_recovery_plan')
+        self.assertEqual((await self.orch.journal.get(write_id))['state'], 'orphaned')
+
+    async def test_recent_files_writer_recovery_still_conflicts(self):
+        write_id = 'tsk_'+'e'*32
+        await self.orch.journal.create(await self.writer_row(write_id, stale=False))
+        response = await self.rpc('tools/call', {'name': 'zagent_task_recover',
+            'arguments': {'task_id': write_id}})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual((await self.orch.journal.get(write_id))['state'], 'orphaned')
+
+    async def test_stale_files_writer_plan_apply_via_http(self):
+        write_id = 'tsk_'+'e'*32
+        await self.orch.journal.create(await self.writer_row(write_id, stale=True))
+        writer_auth = await self.writer_auth_and_grant(with_search=True)
+        with patch.object(ResourceAuthorizer, 'authenticate', AsyncMock(return_value=writer_auth)):
+            plan_response = await self.rpc('tools/call', {'name': 'zagent_task_recover',
+                'arguments': {'task_id': write_id}})
+            plan = self.value(plan_response)
+            self.assertTrue(plan['plan_only'])
+            self.assertEqual(plan['classification'], 'stale_uncertain_writer_no_replay')
+            self.assertEqual((await self.orch.journal.get(write_id))['state'], 'orphaned')
+            applied = self.value(await self.rpc('tools/call', {'name': 'zagent_task_recover',
+                'arguments': {'task_id': write_id, 'plan_only': False, 'expected_plan': plan['expected_plan']}))
+            self.assertEqual(applied['state'], 'failed')
+            self.assertTrue(applied['audit_recorded'])
+            # The original read-only search orphan shares the resource key.
+            self.assertEqual(applied['remaining_resource_orphans'], 1)
+            self.assertEqual((await self.orch.journal.get(self.task_id))['state'], 'orphaned')
+            verified = self.value(await self.rpc('tools/call', {'name': 'zagent_task_recover',
+                'arguments': {'task_id': write_id}}))
+            self.assertTrue(verified['audit_verified'])
+            self.assertEqual(verified['expected_plan'], plan['expected_plan'])
+        self.orch.executor.assert_not_awaited()
+
+    async def test_stale_writer_recovery_does_not_require_files_search_grant(self):
+        write_id = 'tsk_'+'e'*32
+        await self.orch.journal.create(await self.writer_row(write_id, stale=True))
+        writer_auth = await self.writer_auth_and_grant(with_search=False)
+        policy = dict(self.config['tool_policy'])
+        policy[task_recovery.TOOL] = {'scope': 'files:write', 'enabled': True}
+        plan = await task_recovery.recover(self.orch, {'task_id': write_id}, writer_auth,
+                                           server.placement, lambda: self.authorizer,
+                                           lambda name: policy[name])
+        self.assertTrue(plan['plan_only'])
+        self.assertEqual(plan['classification'], 'stale_uncertain_writer_no_replay')
+        applied = await task_recovery.recover(self.orch, {'task_id': write_id, 'plan_only': False,
+                                                          'expected_plan': plan['expected_plan']},
+                                              writer_auth, server.placement, lambda: self.authorizer,
+                                              lambda name: policy[name])
+        self.assertEqual(applied['state'], 'failed')
+        self.assertTrue(applied['audit_recorded'])
 
     async def test_http_plan_apply_wal_persistence_and_replay_denial(self):
         before = await self.orch.journal.get(self.task_id)

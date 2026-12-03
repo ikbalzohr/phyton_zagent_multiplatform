@@ -194,12 +194,15 @@ async def _executor(service: str, tool: str, arguments: dict[str, Any], ctx):
         async with orchestrator.journal._lock:
             historical = orchestrator.journal.conn.execute(
                 "SELECT resource_key, service_id, tool_name, arguments_json, execution_context_json, "
-                "target_device_id, executed_on FROM tasks WHERE resource_key=? "
+                "target_device_id, executed_on, updated_at, started_at, created_at FROM tasks WHERE resource_key=? "
                 "AND state='orphaned' AND started_at IS NOT NULL AND task_id<>?",
                 (ctx.resource_key, ctx.task_id)).fetchall()
+        # Stale (>1h) and safe-read orphans never block; only a recent uncertain
+        # writer quarantines its own family (see orphan_conflicts).
+        gate_now = time.time()
         if (tool not in _FILES_IMMEDIATE_CONTROLS
                 and not safe_read_target(service, tool, ctx.execution_context)
-                and any(blocks_service(dict(row), service) for row in historical)):
+                and any(blocks_service(dict(row), service, now=gate_now) for row in historical)):
             raise AuthorizationError("RESOURCE_RECONCILIATION_REQUIRED", 409)
         auth = await _revalidate(ctx.execution_context)
         if ctx.session_id != auth.owner:
@@ -369,7 +372,7 @@ def _management_tools():
     return [{"name": allowlist_access.TOOL,
         "description": "Explicit owner-only enablement of four native allowlist memberships on your existing grant. Plan first; apply requires exact revision and plan. No other grant or policy changes.",
         "inputSchema": allowlist_access.SCHEMA}, {"name": task_recovery.TOOL,
-        "description": "Immediate owned orphaned read-only Files search recovery. Plan first; apply with expected_plan. Never replays the search or returns a durable receipt.",
+        "description": "Immediate owned recovery of orphaned read-only Files searches and stale Files writers (older than 1 hour). Plan first; apply with expected_plan. Never replays the search or the write, and never returns a durable receipt.",
         "inputSchema": task_recovery.SCHEMA}, {"name": arcmap_probe_recovery.TOOL,
         "description": "Immediate owner-only recovery of interrupted no-effect ArcMap Stage 3 health probes. Plan/apply with audit; never replays or deletes a task.",
         "inputSchema": arcmap_probe_recovery.SCHEMA},

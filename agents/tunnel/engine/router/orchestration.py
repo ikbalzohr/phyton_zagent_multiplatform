@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from .diagnostic_events import record, request_id, traced
+from .orphan_conflicts import is_safe_read_orphan, is_stale_orphan
 from .resource_scope import scoped_write_key
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -249,7 +250,39 @@ class TaskJournal:
         async with self._lock:
             # In-memory credential authorizations cannot survive restart. No blind
             # replay, including a writer whose previous effect is uncertain.
-            self.conn.execute("UPDATE tasks SET state='orphaned', error='RECOVERY_REQUIRED', updated_at=? WHERE state NOT IN ('succeeded','failed','cancelled','orphaned')", (now(),))
+            #
+            # Softening (2026-12-03): only a *recent uncertain writer* stays
+            # orphaned. A task that never started, a reviewed safe read, or a
+            # stale writer (> STALE_ORPHAN_SECONDS) is auto-failed instead, so
+            # one interrupted task can no longer quarantine its family forever.
+            # The historical row is preserved; only state/error/updated_at (and
+            # recovered_at for auto-failed rows) change. Already-orphaned rows
+            # (including legacy-owner rows set at journal open) are untouched
+            # here; the pre-dispatch gate ignores stale/safe-read orphans.
+            stamp = now()
+            rows = self.conn.execute(
+                "SELECT task_id, service_id, tool_name, resource_key, arguments_json,"
+                " execution_context_json, target_device_id, executed_on, started_at,"
+                " created_at, updated_at FROM tasks"
+                " WHERE state NOT IN ('succeeded','failed','cancelled','orphaned')"
+            ).fetchall()
+            for record in (dict(row) for row in rows):
+                if record.get("started_at") is None:
+                    error = "RECOVERY_REQUIRED_NEVER_STARTED"
+                elif is_safe_read_orphan(record):
+                    error = "RECOVERY_REQUIRED_SAFE_READ_AUTO_FAILED"
+                elif is_stale_orphan(record, stamp):
+                    error = "STALE_ORPHAN_AUTO_FAILED"
+                else:
+                    error = "RECOVERY_REQUIRED"
+                if error == "RECOVERY_REQUIRED":
+                    self.conn.execute(
+                        "UPDATE tasks SET state='orphaned', error=?, updated_at=? WHERE task_id=?",
+                        (error, stamp, record["task_id"]))
+                else:
+                    self.conn.execute(
+                        "UPDATE tasks SET state='failed', error=?, updated_at=?, recovered_at=? WHERE task_id=?",
+                        (error, stamp, stamp, record["task_id"]))
             self.conn.commit()
             return []
 

@@ -3,9 +3,10 @@
 All rows and execution contexts are synthetic. No live journal is touched.
 """
 import json
+import time
 import unittest
 
-from router.orphan_conflicts import blocks_service, nonblocking_probe
+from router.orphan_conflicts import blocks_service, is_safe_read_orphan, is_stale_orphan, nonblocking_probe
 
 
 def orphan(service, tool, *, canonical=False):
@@ -109,6 +110,46 @@ class OrphanConflictsTests(unittest.TestCase):
         row = orphan('zagent_arcmap', 'arcmap_list_layers', canonical=True)
         self.assertFalse(nonblocking_probe(row))
         self.assertTrue(blocks_service(row, 'zagent_arcmap'))
+
+    def test_stale_orphan_threshold(self):
+        now = time.time()
+        recent = orphan('zagent_files', 'files_exec_command')
+        recent.update({'updated_at': now, 'started_at': now, 'created_at': now})
+        self.assertFalse(is_stale_orphan(recent, now))
+        old = orphan('zagent_files', 'files_exec_command')
+        old.update({'updated_at': now - 3601, 'started_at': now - 3601, 'created_at': now - 3601})
+        self.assertTrue(is_stale_orphan(old, now))
+        boundary = orphan('zagent_files', 'files_exec_command')
+        boundary.update({'updated_at': now - 3600, 'started_at': now - 3600, 'created_at': now - 3600})
+        self.assertFalse(is_stale_orphan(boundary, now))
+
+    def test_stale_orphan_missing_or_corrupt_timestamp_fails_closed(self):
+        for row in (orphan('zagent_files', 'files_exec_command'),
+                    dict(orphan('zagent_files', 'files_exec_command'), updated_at='soon'),
+                    dict(orphan('zagent_files', 'files_exec_command'),
+                         updated_at=None, started_at='x', created_at=None)):
+            with self.subTest(row=row):
+                self.assertFalse(is_stale_orphan(row, time.time()))
+
+    def test_stale_writer_does_not_block_but_recent_writer_does(self):
+        now = time.time()
+        old = orphan('zagent_files', 'files_exec_command')
+        old.update({'updated_at': now - 7200, 'started_at': now - 7200, 'created_at': now - 7200})
+        self.assertFalse(blocks_service(old, 'zagent_files', now=now))
+        recent = orphan('zagent_files', 'files_exec_command')
+        recent.update({'updated_at': now, 'started_at': now, 'created_at': now})
+        self.assertTrue(blocks_service(recent, 'zagent_files', now=now))
+
+    def test_safe_read_orphan_does_not_block(self):
+        context = {'context_version': 1, 'public_tool': 'files_read', 'required_scope': 'files:read',
+                   'effective_access': 'read', 'installation_id': 'install', 'device_id': 'device'}
+        row = {'service_id': 'zagent_files', 'tool_name': 'files_read', 'resource_key': 'installation:install',
+               'arguments_json': '{}', 'execution_context_json': json.dumps(context),
+               'target_device_id': 'device', 'executed_on': 'device',
+               'updated_at': time.time(), 'started_at': time.time(), 'created_at': time.time()}
+        self.assertTrue(is_safe_read_orphan(row))
+        self.assertFalse(blocks_service(row, 'zagent_files'))
+        self.assertFalse(blocks_service(row, 'zagent_arcmap'))
 
 
 if __name__ == '__main__':

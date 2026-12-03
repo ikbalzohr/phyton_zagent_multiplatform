@@ -3,6 +3,7 @@ Imports are sandboxed by the test runner before loading router modules.
 """
 import ast
 import asyncio
+import time
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -27,7 +28,7 @@ class PreDispatchTests(unittest.IsolatedAsyncioTestCase):
         revalidate = AsyncMock(return_value=auth, side_effect=preflight_error)
         invoke = AsyncMock(return_value={'ok': True}, side_effect=invoke_error)
         registry = SimpleNamespace(get_mapping=lambda _: ('zagent_files', 'files_write'), invoke=invoke)
-        space = dict(asyncio=asyncio, Any=object, orchestrator=SimpleNamespace(journal=SimpleNamespace(_lock=lock, conn=conn)),
+        space = dict(time=time, asyncio=asyncio, Any=object, orchestrator=SimpleNamespace(journal=SimpleNamespace(_lock=lock, conn=conn)),
                      _FILES_IMMEDIATE_CONTROLS=frozenset(), AuthorizationError=AuthorizationError,
                      blocks_service=blocks_service, safe_read_target=safe_read_target,
                      PreDispatchRejected=getattr(m,'PreDispatchRejected',RuntimeError), _revalidate=revalidate,

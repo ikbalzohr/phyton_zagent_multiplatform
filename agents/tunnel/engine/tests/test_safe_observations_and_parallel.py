@@ -92,6 +92,14 @@ class ReadOnlyObservationContract(unittest.TestCase):
         self.assertFalse(nonblocking_probe(dict(row, arguments_json='{"mode":"attached"}')))
         self.assertFalse(nonblocking_probe(dict(row, executed_on="wrong")))
 
+    def test_arcmap_get_status_is_safe_read_target(self):
+        for scope in ("arcmap:inspect", "arcmap:execute"):
+            ctx = context("arcmap_get_status", "write", scope)
+            ctx["effective_resources"] = [{"kind": "arcmap", "resource_id": "installation:install"}]
+            self.assertTrue(safe_read_target("zagent_arcmap", "arcmap_get_status", ctx))
+        self.assertFalse(safe_read_target("zagent_arcmap", "arcmap_inspect_map",
+                                          context("arcmap_inspect_map", "write", "arcmap:inspect")))
+
     def test_scheduler_read_parallel_and_writer_exclusive(self):
         c = context()
         self.assertEqual(scheduler_meta(c, "owner")["access_mode"], "read")
@@ -106,6 +114,9 @@ class ExecutorIsolation(unittest.IsolatedAsyncioTestCase):
         self.orch = Orchestrator(AsyncMock(), Path(self.temp.name) / "tasks.db")
         self.addCleanup(self.orch.journal.conn.close)
         o = orphan_file_command()
+        # Recent timestamps: this writer is still inside the 1-hour window,
+        # so it must still quarantine Files mutations (a stale orphan would not).
+        now = time.time()
         await self.orch.journal.create({
             "task_id": "tsk_" + "a" * 32,
             "session_id": "owner_v1_test",
@@ -117,9 +128,9 @@ class ExecutorIsolation(unittest.IsolatedAsyncioTestCase):
             "access_mode": "write",
             "priority": 2,
             "state": "orphaned",
-            "created_at": 1,
-            "updated_at": 1,
-            "started_at": 1,
+            "created_at": now,
+            "updated_at": now,
+            "started_at": now,
             "arguments_json": o["arguments_json"],
             "execution_context_json": o["execution_context_json"],
             "target_device_id": "device",

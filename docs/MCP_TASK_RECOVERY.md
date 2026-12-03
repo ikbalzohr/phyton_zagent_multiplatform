@@ -60,3 +60,17 @@ rows are rejected. These are isolated source fixtures, not live recovery.
 ## Verification boundary
 
 Linux isolated HTTP ASGI and live SQLite WAL fixtures cover discovery, plan/apply, authority failures, preserved evidence/timestamps, competing readers, transaction rollback, concurrent apply and persistent readback. Fixture authentication is explicitly substituted; real OAuth, Windows deployment and live application acceptance are **NOT_RUN**. The historical offline console helper is unchanged and is not used by this control.
+
+## Pelunakan rekonsiliasi — 3 Desember 2026
+
+Perubahan ini tidak mengubah riwayat di atas. Sejak perubahan ini, karantina
+orphan dilunakkan: orphan yang sudah lewat 1 jam (3600 detik) atau yang
+berupa bacaan aman tidak lagi memblokir task baru, task yang tidak pernah
+mulai dan bacaan aman otomatis ditandai gagal saat Router start, dan
+`zagent_task_recover` juga dapat membersihkan Files writer yang sudah lewat
+1 jam (plan/apply, tanpa replay). Writer ArcMap/QGIS yang sudah lewat
+1 jam dibersihkan otomatis saat startup, bukan lewat tool ini. Yang masih
+memblokir: writer yang tidak pasti dan masih baru (< 1 jam), service yang
+tidak dikenal, dan workflow lintas agent. Detail lengkap:
+[RECONCILIATION_SOFTENING_20261203.md](RECONCILIATION_SOFTENING_20261203.md).
+Router yang sudah terinstal perlu redeploy/restart untuk memakai perubahan ini.

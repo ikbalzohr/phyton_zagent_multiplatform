@@ -1,14 +1,17 @@
-"""Narrow immediate control for interrupted read-only Files searches.
+"""Narrow immediate control for interrupted read-only Files searches and stale Files writers.
 
 No executor call, console prerequisite, alternate DB connection or WAL handling.
+Recovery only marks the historical row failed; it never replays the original
+tool. Stale ArcMap/QGIS writers are NOT recoverable here: they are auto-failed
+on Router startup (see orchestration.TaskJournal.recover_incomplete).
 """
 import json
 import time
 
 from .access import AuthorizationError, digest
 from .execution_context import policy_resources
-from .files_policy import validate_files_tool_scope
-from .orphan_conflicts import nonblocking_probe
+from .files_policy import scope_for_files_tool, validate_files_tool_scope
+from .orphan_conflicts import is_safe_read_orphan, is_stale_orphan, nonblocking_probe
 
 TOOL = 'zagent_task_recover'
 ORIGINAL = 'files_search'
@@ -21,19 +24,64 @@ SCHEMA = {'type': 'object', 'properties': {
                'then': {'required': ['expected_plan']}}]}
 
 
-def require_available(auth, authorizer, policy_lookup):
+def require_available(auth, authorizer, policy_lookup, original_tool=ORIGINAL, original_scope='files:read'):
+    """Gate recovery of one original tool class.
+
+    Defaults preserve the historical read-only search gate (files_search must
+    be granted). For a stale writer, pass its own tool/scope instead:
+    files_search is NOT required for that class, but files:read, files:write
+    and the original scope are, and the original tool must be granted.
+    """
     # Like owned receipts, original-tool membership is the authority. Requiring
     # a new grant tool here would make recovery inaccessible to existing owners.
-    auth.require('files:read', ORIGINAL)
+    auth.require('files:read')
     auth.require('files:write')
+    if original_tool == ORIGINAL:
+        auth.require('files:read', ORIGINAL)
+    else:
+        auth.require(original_scope, original_tool)
     grant = authorizer.current_grant(auth)
-    if not {'files:read', 'files:write'} <= set(grant.get('scopes', [])) or ORIGINAL not in grant.get('tools', []):
+    if not {'files:read', 'files:write', original_scope} <= set(grant.get('scopes', [])) or original_tool not in grant.get('tools', []):
         raise AuthorizationError('TOOL_NOT_AUTHORIZED', 403)
-    for name, scope in ((ORIGINAL, 'files:read'), (TOOL, 'files:write')):
+    for name, scope in ((original_tool, original_scope), (TOOL, 'files:write')):
         policy = policy_lookup(name)
         if policy.get('scope') != scope or policy.get('enabled', True) is not True:
             raise AuthorizationError('TOOL_NOT_AUTHORIZED', 403)
 
+
+def classify_orphan(row, now=None):
+    """Diagnostic-only classification of an orphaned row.
+
+    'review_stale_writer_recovery_plan' is Files-only. Stale ArcMap/QGIS
+    writers are auto-failed on Router startup, not through this tool.
+    """
+    if nonblocking_probe(row):
+        return 'nonblocking_observation_no_action_required'
+    try:
+        context = json.loads(row.get('execution_context_json') or '{}')
+    except (ValueError, TypeError):
+        context = {}
+    if not isinstance(context, dict):
+        context = {}
+    is_search = (
+        row.get('service_id') in {'zagent_files', 'zagent_files_v3'}
+        and row.get('tool_name') == ORIGINAL
+        and context.get('public_tool') == ORIGINAL
+        and context.get('required_scope') == 'files:read'
+        and context.get('effective_access') == 'read'
+    )
+    if is_search:
+        return 'review_read_only_recovery_plan'
+    if is_safe_read_orphan(row):
+        # A reviewed safe read never blocks (see blocks_service) and needs no
+        # recovery plan; only the canonical files_search is plan-recoverable.
+        return 'nonblocking_observation_no_action_required'
+    if (row.get('service_id') in {'zagent_files', 'zagent_files_v3'}
+            and row.get('tool_name') != ORIGINAL
+            and context.get('public_tool') == row.get('tool_name')
+            and is_stale_orphan(row, now)):
+        return 'review_stale_writer_recovery_plan'
+    return 'manual_owner_reconciliation_required'
 
 
 async def reconciliation_status(orch, auth, limit=50):
@@ -47,7 +95,8 @@ async def reconciliation_status(orch, auth, limit=50):
     async with orch.journal._lock:
         rows = orch.journal.conn.execute(
             """SELECT task_id, resource_key, service_id, tool_name, execution_context_json,
-                        arguments_json, target_device_id, executed_on
+                        arguments_json, target_device_id, executed_on,
+                        updated_at, started_at, created_at
                  FROM tasks
                  WHERE session_id=? AND state='orphaned'
                    AND started_at IS NOT NULL
@@ -55,23 +104,10 @@ async def reconciliation_status(orch, auth, limit=50):
             (auth.owner, limit + 1)).fetchall()
     blockers = []
     for row in rows[:limit]:
-        try:
-            context = json.loads(row['execution_context_json'] or '{}')
-        except (ValueError, TypeError):
-            context = {}
-        is_search = (
-            row['service_id'] in {'zagent_files', 'zagent_files_v3'}
-            and row['tool_name'] == ORIGINAL
-            and context.get('public_tool') == ORIGINAL
-            and context.get('required_scope') == 'files:read'
-            and context.get('effective_access') == 'read'
-        )
         blockers.append({
             'task_id': row['task_id'],
             'tool': row['tool_name'],
-            'recovery': 'nonblocking_observation_no_action_required' if nonblocking_probe(dict(row))
-                        else ('review_read_only_recovery_plan' if is_search
-                              else 'manual_owner_reconciliation_required')
+            'recovery': classify_orphan(dict(row))
         })
     return {
         'ok': True,
@@ -80,30 +116,73 @@ async def reconciliation_status(orch, auth, limit=50):
         'truncated': len(rows) > limit,
         'tasks': blockers,
         'guidance': ('For read-only search candidates, request a zagent_task_recover '
-                     'plan and inspect it before apply. For other orphaned tasks '
+                     'plan and inspect it before apply. Stale Files writers (older than '
+                     '1 hour) can also be cleared with zagent_task_recover plan/apply; '
+                     'the write itself is never replayed. For other orphaned tasks '
                      'verify external side effects manually; never blindly replay, '
-                     'delete the task journal, or disable resource quarantine.')
+                     'delete the task journal, or disable resource quarantine. '
+                     'Stale ArcMap/QGIS writers are auto-failed on Router startup, '
+                     'not through this tool.')
     }
 
 def _conflict():
     raise AuthorizationError('RESOURCE_RECONCILIATION_REQUIRED', 409)
 
 
+def _classify_row(row):
+    """Light, unauthenticated classification for recover(): 'search', 'stale_writer' or None.
+
+    Full authorization/identity checks still happen in _candidate(); this only
+    decides which recovery gate applies.
+    """
+    if row is None or row.get('state') != 'orphaned' or row.get('started_at') is None:
+        return None
+    if row.get('service_id') not in {'zagent_files', 'zagent_files_v3'}:
+        return None
+    try:
+        context = json.loads(row.get('execution_context_json') or '{}')
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(context, dict):
+        return None
+    if (row.get('tool_name') == ORIGINAL
+            and context.get('public_tool') == ORIGINAL
+            and type(context.get('context_version')) is int and context['context_version'] == 1
+            and isinstance(context.get('scopes'), list) and 'files:read' in context['scopes']
+            and context.get('required_scope') == 'files:read'
+            and context.get('effective_access') == 'read'):
+        return 'search'
+    if is_stale_orphan(row) and context.get('public_tool') == row.get('tool_name'):
+        return 'stale_writer'
+    return None
+
+
+def _original_scope(row, kind):
+    if kind == 'search':
+        return ORIGINAL, 'files:read'
+    context = json.loads(row.get('execution_context_json') or '{}')
+    return row['tool_name'], context.get('required_scope')
+
+
 def _candidate(row, auth, placement, authorizer):
+    """Validate a recoverable orphan; return (context, kind, original_tool, original_scope).
+
+    'search' keeps the exact historical read-only files_search checks.
+    'stale_writer' covers only stale Files writers: the row is marked failed,
+    its arguments are never replayed, and no profile/args are validated.
+    """
     if row is None or row['session_id'] != auth.owner:
         raise KeyError('TASK_NOT_FOUND')
-    context = json.loads(row['execution_context_json'])
-    args = json.loads(row['arguments_json'])
-    # Scheduler uses an installation WRITE lease even for read-only Files
-    # searches. Read-only classification comes from canonical tool/context,
-    # never the scheduler's access_mode column.
-    if (row['state'] != 'orphaned' or row['started_at'] is None
-            or row['service_id'] not in {'zagent_files', 'zagent_files_v3'}
-            or row['tool_name'] != ORIGINAL or context.get('public_tool') != ORIGINAL
-            or type(context.get('context_version')) is not int or context.get('context_version') != 1
-            or not isinstance(context.get('scopes'), list) or 'files:read' not in context['scopes']
-            or context.get('required_scope') != 'files:read'
-            or context.get('effective_access') != 'read'):
+    try:
+        context = json.loads(row['execution_context_json'])
+        args = json.loads(row['arguments_json'])
+    except (ValueError, TypeError):
+        _conflict()
+    if not isinstance(context, dict) or not isinstance(args, dict):
+        _conflict()
+    if row['state'] != 'orphaned' or row['started_at'] is None:
+        _conflict()
+    if row['service_id'] not in {'zagent_files', 'zagent_files_v3'}:
         _conflict()
     placement.validate(row['target_device_id'])
     if (context.get('principal_id') != auth.principal_id or context.get('workspace_id') != auth.workspace_id
@@ -116,27 +195,54 @@ def _candidate(row, auth, placement, authorizer):
             or row['resource_key'] != 'installation:'+placement.installation_id
             or row['access_mode'] not in {'read', 'write'}):
         raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
-    validate_files_tool_scope(ORIGINAL, 'files:read', auth.scopes)
-    resources = context.get('effective_resources')
-    if not isinstance(resources, list) or len(resources) != 1 or not isinstance(resources[0], dict):
-        raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
-    selected = resources[0].get('profile_id')
-    if (not isinstance(args, dict) or args.get('profile_id', selected) != selected
-            or set(args) - {'path', 'profile_id', 'query', 'max_results', 'case_sensitive', 'glob'}
-            or not isinstance(args.get('path'), str) or not isinstance(args.get('query'), str)):
+    if row['tool_name'] == ORIGINAL:
+        # Historical read-only search path, behaviour unchanged.
+        if (context.get('public_tool') != ORIGINAL
+                or type(context.get('context_version')) is not int or context.get('context_version') != 1
+                or not isinstance(context.get('scopes'), list) or 'files:read' not in context['scopes']
+                or context.get('required_scope') != 'files:read'
+                or context.get('effective_access') != 'read'):
+            _conflict()
+        # Scheduler uses an installation WRITE lease even for read-only Files
+        # searches. Read-only classification comes from canonical tool/context,
+        # never the scheduler's access_mode column.
+        validate_files_tool_scope(ORIGINAL, 'files:read', auth.scopes)
+        resources = context.get('effective_resources')
+        if not isinstance(resources, list) or len(resources) != 1 or not isinstance(resources[0], dict):
+            raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
+        selected = resources[0].get('profile_id')
+        if (args.get('profile_id', selected) != selected
+                or set(args) - {'path', 'profile_id', 'query', 'max_results', 'case_sensitive', 'glob'}
+                or not isinstance(args.get('path'), str) or not isinstance(args.get('query'), str)):
+            _conflict()
+        # Recovery changes only the owner's historical read-task state, not Files
+        # data or profile grants. Bind current local grant placement/membership; do
+        # not require a live backend or today's historical generation token. Every
+        # future Files operation still performs its normal live generation check.
+        if set(resources[0]) - {'resource_id', 'kind', 'profile_id', 'profile_generation'}:
+            raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
+        current = policy_resources(auth, placement, 'files:read', authorizer,
+                                   selected_profile_id=selected)
+        historical = [{k: v for k, v in resources[0].items() if k != 'profile_generation'}]
+        if historical != current:
+            raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
+        return context, 'search', ORIGINAL, 'files:read'
+    # Stale Files writer path: mark failed only, never replay the write.
+    if not is_stale_orphan(row):
         _conflict()
-    # Recovery changes only the owner's historical read-task state, not Files
-    # data or profile grants. Bind current local grant placement/membership; do
-    # not require a live backend or today's historical generation token. Every
-    # future Files operation still performs its normal live generation check.
-    if set(resources[0]) - {'resource_id', 'kind', 'profile_id', 'profile_generation'}:
-        raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
-    current = policy_resources(auth, placement, 'files:read', authorizer,
-                               selected_profile_id=selected)
-    historical = [{k: v for k, v in resources[0].items() if k != 'profile_generation'}]
-    if historical != current:
-        raise AuthorizationError('AUTHORIZATION_CHANGED', 403)
-    return context
+    if (context.get('public_tool') != row['tool_name']
+            or type(context.get('context_version')) is not int or context.get('context_version') != 1
+            or not isinstance(context.get('scopes'), list)
+            or context.get('required_scope') not in context['scopes']):
+        _conflict()
+    try:
+        canonical = scope_for_files_tool(row['tool_name'])
+    except AuthorizationError:
+        _conflict()
+    if context.get('required_scope') != canonical:
+        _conflict()
+    validate_files_tool_scope(row['tool_name'], canonical, auth.scopes)
+    return context, 'stale_writer', row['tool_name'], canonical
 
 
 def _idle(orch, row):
@@ -171,7 +277,10 @@ async def recover(orch, arguments, auth, placement, get_authorizer, policy_looku
                 raise KeyError('TASK_NOT_FOUND')
             # No backend/network awaits while holding scheduler/journal locks.
             authorizer = get_authorizer()
-            require_available(auth, authorizer, policy_lookup)
+            # Minimal gate first: unauthenticated callers learn nothing about
+            # whether this row is recoverable at all.
+            auth.require('files:read')
+            auth.require('files:write')
             conn.execute('BEGIN IMMEDIATE')
             try:
                 latest = dict(conn.execute('SELECT * FROM tasks WHERE task_id=?', (row['task_id'],)).fetchone())
@@ -185,6 +294,11 @@ async def recover(orch, arguments, auth, placement, get_authorizer, policy_looku
                         _conflict()
                     before = json.loads(audit['before_json'])
                     after = json.loads(audit['after_json'])
+                    kind = _classify_row(before)
+                    if kind is None:
+                        _conflict()
+                    original_tool, original_scope = _original_scope(before, kind)
+                    require_available(auth, authorizer, policy_lookup, original_tool, original_scope)
                     _candidate(before, auth, placement, authorizer)
                     expected = dict(before, state='failed', updated_at=audit['recovered_at'], recovered_at=audit['recovered_at'])
                     if (after != latest or after != expected or audit['actor_id'] != auth.principal_id
@@ -195,14 +309,23 @@ async def recover(orch, arguments, auth, placement, get_authorizer, policy_looku
                     return {'ok': True, 'task_id': latest['task_id'], 'plan_only': True, 'state': 'failed',
                             'expected_plan': audit['plan_digest'], 'audit_verified': True,
                             'remaining_resource_orphans': remaining}
-                context = _candidate(latest, auth, placement, authorizer)
+                kind = _classify_row(latest)
+                if kind is None:
+                    _conflict()
+                original_tool, original_scope = _original_scope(latest, kind)
+                require_available(auth, authorizer, policy_lookup, original_tool, original_scope)
+                context, kind2, original_tool2, original_scope2 = _candidate(latest, auth, placement, authorizer)
+                if kind2 != kind or original_tool2 != original_tool or original_scope2 != original_scope:
+                    _conflict()
                 _idle(orch, latest)
-                plan = digest({'version': 1, 'action': 'orphaned_read_search_to_failed',
+                action = 'orphaned_read_search_to_failed' if kind == 'search' else 'orphaned_stale_writer_to_failed'
+                classification = 'read_only_search_no_replay' if kind == 'search' else 'stale_uncertain_writer_no_replay'
+                plan = digest({'version': 1, 'action': action,
                     'row': latest, 'grant': authorizer.current_grant(auth),
-                    'original_policy': policy_lookup(ORIGINAL), 'control_policy': policy_lookup(TOOL)})
+                    'original_policy': policy_lookup(original_tool), 'control_policy': policy_lookup(TOOL)})
                 result = {'ok': True, 'task_id': latest['task_id'], 'plan_only': arguments.get('plan_only', True),
                           'expected_plan': plan, 'from_state': 'orphaned', 'state': 'failed',
-                          'classification': 'read_only_search_no_replay'}
+                          'classification': classification}
                 if result['plan_only']:
                     conn.rollback()
                     return result
