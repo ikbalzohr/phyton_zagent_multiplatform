@@ -1,0 +1,110 @@
+# ============================================================================
+# WARNING — self-hosted runner executes repo code on the owner's Windows PC.
+#
+# - Only the owner may push to branch zagent-v1. Anyone who can push can
+#   run arbitrary code on this machine (the runner runs as the owner).
+# - Do NOT add this runner to any other repository.
+# - This workflow deploys SOURCE INTEGRATION builds, not an accepted release.
+#   Signing/trust remains a release blocker per docs/RELEASE-V1.md: do not
+#   promote an unsigned build as signed/public.
+# - The deploy step never force-kills a process and never touches
+#   data/config/credentials. If Core/Tunnel is still running, the deploy
+#   script fails and tells the owner to stop it via the dashboard first.
+# ============================================================================
+name: Deploy Windows (self-hosted)
+
+on:
+  push:
+    branches: [zagent-v1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a deploy half-way: a cancelled copy leaves a mixed install.
+concurrency:
+  group: zagent-windows-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, Windows, zagent]
+    steps:
+      - name: Checkout zagent-v1
+        uses: actions/checkout@v4
+        with:
+          ref: zagent-v1
+
+      - name: Record HEAD SHA
+        shell: pwsh
+        run: |
+          Write-Output "Deploying commit $env:GITHUB_SHA"
+
+      - name: Router Python unit tests
+        # Grounded: tests in agents/tunnel/engine/tests are unittest-based
+        # (unittest.TestCase / IsolatedAsyncioTestCase, `if __name__ ==
+        # '__main__': unittest.main()`), importing the `router` package, so
+        # `python -m unittest discover` from agents/tunnel/engine is the
+        # supported invocation. The pytest-based
+        # agents/tunnel/engine/tests/run_router_allowlist.py is NOT used:
+        # pytest is absent on the Windows test interpreter (see WORK.md).
+        # Prerequisite on the runner: the agent Python 3.11 runtime with
+        # agents/tunnel/engine/requirements.txt installed, on PATH as `python`.
+        shell: pwsh
+        working-directory: agents/tunnel/engine
+        env:
+          PYTHONPATH: ${{ github.workspace }}\agents\tunnel\engine
+        run: |
+          python --version
+          python -m unittest discover -s tests -t . -v
+
+      - name: Windows validation (build + harnesses)
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP ("zagent-evidence-" + $env:GITHUB_SHA.Substring(0,12) + "-" + $env:GITHUB_RUN_ID)
+          & .\packaging\scripts\Invoke-WindowsValidation.ps1 -Dotnet 'dotnet' -EvidenceRoot $evidence -RunHarnesses
+          "ZAGENT_EVIDENCE_ROOT=$evidence" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish Core, Launcher, Setup
+        shell: pwsh
+        run: |
+          $publish = Join-Path $env:RUNNER_TEMP ("zagent-publish-" + $env:GITHUB_SHA.Substring(0,12) + "-" + $env:GITHUB_RUN_ID)
+          & .\packaging\scripts\Publish-Core.ps1 -Dotnet 'dotnet' -OutputRoot $publish
+          & .\packaging\scripts\Publish-Launcher.ps1 -Dotnet 'dotnet' -OutputRoot $publish
+          & .\packaging\scripts\Publish-Setup.ps1 -Dotnet 'dotnet' -OutputRoot $publish
+          "ZAGENT_PUBLISH_ROOT=$publish" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # TODO (owner to confirm): build the full production payload with
+      #   & .\packaging\scripts\Build-ProductionPayload.ps1 -OutputRoot <fresh staging> -PublishRoot $env:ZAGENT_PUBLISH_ROOT
+      #   then Build-SingleExeBundle.ps1, per docs/RELEASE-V1.md step 5-6.
+      #   Deliberately NOT enabled yet: Build-ProductionPayload.ps1 also
+      #   requires external runtime inputs under packaging\runtime
+      #   (files/tunnel/arcmap Python 3.11.9 runtimes, web-prod,
+      #   playwright-browsers) which are not guaranteed to exist on a
+      #   fresh runner. Enable it only once those inputs are present and
+      #   the payload step has been run once by hand on this machine.
+
+      - name: Deploy published payload
+        shell: pwsh
+        run: |
+          if ($env:ZAGENT_INSTALL_ROOT) { $installRoot = $env:ZAGENT_INSTALL_ROOT } else { $installRoot = 'D:\3-Ikbalzohr\Agent\ZohrSystem\Zagent Multi Platform' }
+          $backup = Join-Path $env:RUNNER_TEMP ("zagent-backup-" + $env:GITHUB_SHA.Substring(0,12) + "-" + $env:GITHUB_RUN_ID)
+          $deployArgs = @{ InstallRoot = $installRoot; PublishRoot = $env:ZAGENT_PUBLISH_ROOT; BackupRoot = $backup }
+          if ($env:ZAGENT_DOTNET_ROOT) {
+            # Start Core again only when the owner configured the portable
+            # dotnet folder as repository variable ZAGENT_DOTNET_ROOT.
+            # Without it, the deploy script copies + verifies, then stops
+            # and tells the owner to start Core via the dashboard.
+            $deployArgs['StartCore'] = $true
+            $deployArgs['DotnetRoot'] = $env:ZAGENT_DOTNET_ROOT
+          }
+          & .\packaging\scripts\Deploy-ZagentMultiPlatform.ps1 @deployArgs
+
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-validation-${{ github.sha }}
+          path: ${{ env.ZAGENT_EVIDENCE_ROOT }}
+          if-no-files-found: warn
+          retention-days: 30
