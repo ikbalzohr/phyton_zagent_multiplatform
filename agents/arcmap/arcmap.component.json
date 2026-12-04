@@ -40,7 +40,11 @@
       "BUILD_MANIFEST.json",
       "ZAGENT_BUILD_INFO.json"
     ],
-    "stage3_bridge_sha256": "553741d0f8c31693b1bade71f3fbf8ec7ebec1df637403eb49a8dbd3f9141586"
+    "stage3_bridge_sha256": "553741d0f8c31693b1bade71f3fbf8ec7ebec1df637403eb49a8dbd3f9141586",
+    "vendor27": {
+      "optional": true,
+      "notes": "Vendored Python 2.7 dependencies for the ArcPy bridge; absent in this repo and in local-only payloads. The bridge adds it to sys.path only if the directory exists."
+    }
   },
   "runtimes": {
     "mcp": {

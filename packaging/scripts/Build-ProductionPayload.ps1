@@ -237,8 +237,20 @@ $arcOut = Join-Path $agentsOut "arcmap"
 $arcEngine = Join-Path $arcOut "engine"
 New-Item -ItemType Directory -Force -Path $arcEngine | Out-Null
 
-foreach ($part in @("arcmap_bridge","config","data_manager","mcp_server","orchestrator","profiles","stage2","stage3","vendor27")) {
+$arcmapVendor27Included = $false
+foreach ($part in @("arcmap_bridge","config","data_manager","mcp_server","orchestrator","profiles","stage2","stage3")) {
   Copy-Tree (Join-Path $Root ("agents\arcmap\engine\" + $part)) (Join-Path $arcEngine $part) @("__pycache__","tests","docs") @("*.pyc","*.pytc","_probe_*")
+}
+# The vendored Python 2.7 dependencies (vendor27) are optional: the ArcMap
+# bridge adds the directory to sys.path only if it exists, so a payload
+# without it still runs and the bridge simply loads without the vendored
+# packages. vendor27 was never committed to this repo.
+$vendor27Source = Join-Path $Root "agents\arcmap\engine\vendor27"
+if (Test-Path -LiteralPath $vendor27Source -PathType Container) {
+  Copy-Tree $vendor27Source (Join-Path $arcEngine "vendor27") @("__pycache__","tests","docs") @("*.pyc","*.pytc","_probe_*")
+  $arcmapVendor27Included = $true
+} else {
+  Write-Warning "ArcMap vendor27 not present; building payload without vendored Python 2.7 dependencies. The ArcMap bridge loads without it."
 }
 
 foreach ($file in @("requirements-mcp.txt","VERSION","BUILD_INFO.json","BUILD_MANIFEST.json","ZAGENT_BUILD_INFO.json","README.md")) {
@@ -412,6 +424,7 @@ $payload = [pscustomobject]@{
     webkit_bundled = $false
     ffmpeg_bundled = $true
     tunnel_transport_included = $tunnelTransportIncluded
+    arcmap_vendor27_included = $arcmapVendor27Included
   }
   files = $entries
 }
