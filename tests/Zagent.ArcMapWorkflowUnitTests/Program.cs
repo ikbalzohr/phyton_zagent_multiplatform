@@ -87,9 +87,9 @@ await RunAsync("workflow read model rejects remote management endpoints", async 
     await Task.CompletedTask;
 });
 
-await RunAsync("ArcMap manifest exposes all 160 current tools", async () =>
+await RunAsync("ArcMap manifest exposes all 163 current tools", async () =>
 {
-    Equal(160, ArcMapAgentManifestFactory.KnownToolNames.Count);
+    Equal(163, ArcMapAgentManifestFactory.KnownToolNames.Count);
     var required = new[]
     {
         "arcmap_goal_build_map",
@@ -99,7 +99,10 @@ await RunAsync("ArcMap manifest exposes all 160 current tools", async () =>
         "arcmap_goal_report",
         "arcmap_goal_resume",
         "arcmap_goal_status",
-        "arcmap_goal_validate"
+        "arcmap_goal_validate",
+        "arcmap_execution_capabilities",
+        "arcmap_inspect_map",
+        "arcmap_print_ready_template"
     };
     foreach (var tool in required)
     {
@@ -112,9 +115,9 @@ await RunAsync("ArcMap manifest exposes all 160 current tools", async () =>
         "3.0.1-zagent.1",
         "127.0.0.3",
         19040);
-    Equal(160, manifest.Capabilities.Count);
+    Equal(163, manifest.Capabilities.Count);
     Equal(
-        160,
+        163,
         manifest.Capabilities
             .Select(item => item.Name)
             .Distinct(StringComparer.Ordinal)
@@ -154,6 +157,28 @@ await RunAsync("ArcMap goal manifest classifies reads and controls fail-safe", a
         var capability = manifest.Capabilities.Single(item => item.Name == name);
         Equal(Zagent.Shared.Contracts.CapabilityAccess.Admin, capability.Access);
         Equal(Zagent.Shared.Contracts.CapabilityApproval.Policy, capability.Approval);
+        Equal(Zagent.Shared.Contracts.ResourcePolicy.Exclusive, capability.ResourcePolicy);
+    }
+
+    foreach (var name in new[]
+             {
+                 "arcmap.execution_capabilities",
+                 "arcmap.inspect_map"
+             })
+    {
+        var capability = manifest.Capabilities.Single(item => item.Name == name);
+        Equal(Zagent.Shared.Contracts.CapabilityAccess.Read, capability.Access);
+        Equal(Zagent.Shared.Contracts.ResourcePolicy.ReadLock, capability.ResourcePolicy);
+    }
+
+    foreach (var name in new[]
+             {
+                 "arcmap.print_ready_template"
+             })
+    {
+        var capability = manifest.Capabilities.Single(item => item.Name == name);
+        Equal(Zagent.Shared.Contracts.CapabilityAccess.Action, capability.Access);
+        Equal(Zagent.Shared.Contracts.CapabilityExecution.Background, capability.Execution);
         Equal(Zagent.Shared.Contracts.ResourcePolicy.Exclusive, capability.ResourcePolicy);
     }
 
