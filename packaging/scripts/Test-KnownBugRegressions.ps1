@@ -342,9 +342,9 @@ $filesConfigWriterSource = [IO.File]::ReadAllText($filesConfigWriter)
 $filesTestsSource = [IO.File]::ReadAllText($filesTests)
 foreach ($marker in @(
   'BuildProfilesAsync(',
-  'profile.AuthorizedByUser',
-  'existing.ActiveProfile',
-  'merged.Add(profile)',
+  'if (_store.Exists(profilesPath))',
+  'return existing;',
+  'if (!File.Exists(Path.Combine(options.ConfigRoot, "profiles.json")))',
   'AuthorizationSource'
 )) {
   if ($filesConfigWriterSource.IndexOf($marker, [StringComparison]::Ordinal) -lt 0) {

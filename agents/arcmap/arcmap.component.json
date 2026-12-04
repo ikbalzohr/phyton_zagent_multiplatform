@@ -16,8 +16,8 @@
     ],
     "canonical_reason": "Frozen Stage 3 baseline 124 tools; Orchestrator +8 to 132; Native Layer Properties +6, Existing Grid/Graticule +6, Smart Corner +7 to 151; ARC-05..10 +9 to 160."
   },
-  "fingerprint_status":"BASELINE_VALUES_RETAINED_RECOMPUTE_BEFORE_RELEASE",
-    "engine": {
+  "fingerprint_status": "BASELINE_VALUES_RETAINED_RECOMPUTE_BEFORE_RELEASE",
+  "engine": {
     "relative_path": "agents\\arcmap\\engine",
     "legacy_identifier_hits": 0,
     "pycache_remaining": 0,
@@ -65,11 +65,11 @@
     "development_gateway": "19200-19299"
   },
   "public_tools": {
-    "count": 160,
+    "count": 163,
     "stage2": 8,
     "stage3": 20,
     "snapshot": "agents\\arcmap\\runtime-tools.snapshot.json",
-    "registry_capabilities": 160
+    "registry_capabilities": 163
   },
   "paths": {
     "engine_env": "ZAGENT_ARCMAP_ENGINE_ROOT",
@@ -117,9 +117,16 @@
     "registry_when_mcp_ready_bridge_offline": "Degraded",
     "restart_mcp_when_bridge_offline": false
   },
-  "validation": {"status":"NOT_RUN", "reason":"Tests/build/runtime explicitly deferred to Windows"},
-    "execution_context": {"version":1,"internal_channel":"X-Zagent-Internal-Token / ZAGENT_INTERNAL_TOKEN", "public_metadata_is_authority":false},
-    "baseline_validation": {
+  "validation": {
+    "status": "NOT_RUN",
+    "reason": "Tests/build/runtime explicitly deferred to Windows"
+  },
+  "execution_context": {
+    "version": 1,
+    "internal_channel": "X-Zagent-Internal-Token / ZAGENT_INTERNAL_TOKEN",
+    "public_metadata_is_authority": false
+  },
+  "baseline_validation": {
     "python3_compile": "PASS",
     "python27_arcgis_compile": "PASS",
     "runtime_tools": "160 SOURCE_DECLARED; live acceptance pending, do not infer production runtime acceptance",

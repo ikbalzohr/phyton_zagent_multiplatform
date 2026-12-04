@@ -260,7 +260,10 @@ try
                     WriteIndented = true
                 }));
 
+        var originalProfileBytes = await File.ReadAllBytesAsync(preserveProfilesPath);
         await writer.WriteAsync(preserveOptions);
+        True(originalProfileBytes.SequenceEqual(await File.ReadAllBytesAsync(preserveProfilesPath)),
+            "Existing profile authority document was rewritten during upgrade.");
 
         using var profilesAfterUpgrade = JsonDocument.Parse(
             await File.ReadAllTextAsync(preserveProfilesPath));
@@ -278,7 +281,7 @@ try
                 item.GetProperty("name").GetString() ?? string.Empty)
             .ToArray();
 
-        Equal(2, names.Length);
+        Equal(3, names.Length);
         True(
             names.Contains(
                 "install_default",
@@ -289,11 +292,11 @@ try
                 "custom",
                 StringComparer.OrdinalIgnoreCase),
             "Approved custom profile disappeared during upgrade.");
-        True(
-            !names.Contains(
-                "rogue",
-                StringComparer.OrdinalIgnoreCase),
-            "Unapproved profile was incorrectly preserved.");
+        var rogue = profilesAfterUpgrade.RootElement.GetProperty("profiles")
+            .EnumerateArray().Single(item => item.GetProperty("name").GetString() == "rogue");
+        True(!rogue.GetProperty("authorized_by_user").GetBoolean(),
+            "Unapproved profile was incorrectly promoted.");
+        Equal("pending", rogue.GetProperty("authorization_source").GetString());
 
         var custom = profilesAfterUpgrade.RootElement
             .GetProperty("profiles")

@@ -30,6 +30,7 @@ public static class ArcMapAgentManifestFactory
         "arcmap_edit_guard_release",
         "arcmap_edit_guard_status",
         "arcmap_erase_features",
+        "arcmap_execution_capabilities",
         "arcmap_export_bundle",
         "arcmap_export_data_driven_pages_pdf",
         "arcmap_export_jpeg",
@@ -73,6 +74,7 @@ public static class ArcMapAgentManifestFactory
         "arcmap_gp_preflight",
         "arcmap_import_coordinates_to_shp",
         "arcmap_inspect_current_map",
+        "arcmap_inspect_map",
         "arcmap_intersect",
         "arcmap_list_fields",
         "arcmap_list_layers",
@@ -86,6 +88,7 @@ public static class ArcMapAgentManifestFactory
         "arcmap_move_layer",
         "arcmap_near",
         "arcmap_ping",
+        "arcmap_print_ready_template",
         "arcmap_project_features",
         "arcmap_query_features",
         "arcmap_refresh",
@@ -285,6 +288,7 @@ public static class ArcMapAgentManifestFactory
             "goal_plan" or "goal_validate" or
             "goal_status" or "goal_report" or
             "inspect_current_map" or
+            "execution_capabilities" or "inspect_map" or
             "export_preflight" or
             "stage3_health" ||
         suffix.StartsWith("get_", StringComparison.Ordinal) ||
@@ -333,6 +337,7 @@ public static class ArcMapAgentManifestFactory
     private static bool IsBackground(string suffix) =>
         suffix.StartsWith("export_", StringComparison.Ordinal) ||
         suffix is "apply_map_recipe" or
+            "print_ready_template" or
             "rollback_map_recipe" or
             "stage3_ingest_folder" or
             "stage3_export_current" or
