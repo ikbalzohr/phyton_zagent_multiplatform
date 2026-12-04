@@ -262,7 +262,8 @@ try
 
         var originalProfileBytes = await File.ReadAllBytesAsync(preserveProfilesPath);
         await writer.WriteAsync(preserveOptions);
-        True(originalProfileBytes.SequenceEqual(await File.ReadAllBytesAsync(preserveProfilesPath)),
+        var afterProfileBytes = await File.ReadAllBytesAsync(preserveProfilesPath);
+        True(originalProfileBytes.SequenceEqual(afterProfileBytes),
             "Existing profile authority document was rewritten during upgrade.");
 
         using var profilesAfterUpgrade = JsonDocument.Parse(
