@@ -48,6 +48,16 @@ function record(target, data) {
   const dl = node('dl'); dl.className = 'record';
   Object.entries(data || {}).forEach(([key, value]) => { dl.append(node('dt', key), node('dd', display(value))); }); target.replaceChildren(dl);
 }
+function fillChromeProfileOptions(d) {
+  const select = $('chrome-profile');
+  if (!select) return;
+  const previous = select.value;
+  const options = Array.isArray(d?.chromeProfileOptions) ? d.chromeProfileOptions : [];
+  select.replaceChildren();
+  select.append(node('option', ''));
+  options.forEach(value => { const option = node('option', value); option.value = value; select.append(option); });
+  select.value = options.includes(previous) ? previous : options.includes(d?.chromeProfile) ? d.chromeProfile : '';
+}
 async function command(path, body, method) {
   const result = await mutate(path, body, method);
   if (!result.operationId) { notice(result.message || 'Request acknowledged.'); return; }
@@ -162,7 +172,7 @@ async function render(current, stamp) {
         ['approve','deny'].map(action => button(action, async () => { if (confirm(`${action} this exact Files request?`)) await command('approvals/' + encodeURIComponent(row.requestId) + '/decision', { requestId: row.requestId, action, source: 'Files' }); })) : [node('span','Use the owning agent consent UI; no dashboard grant.')]);
     });
   }
-  if (current === 'connections') { const [d, routes] = await Promise.all([data('connections'), data('routes')]); apply(() => { record($('connections-content'), d); table($('routes-content'), routes.services, ['name','namespace','agentStatus','mcpStatus','routing','tools','lastError']); }); }
+  if (current === 'connections') { const [d, routes] = await Promise.all([data('connections'), data('routes')]); apply(() => { record($('connections-content'), d); fillChromeProfileOptions(d); table($('routes-content'), routes.services, ['name','namespace','agentStatus','mcpStatus','routing','tools','lastError']); }); }
   if (current === 'jobs') { const d = await data('jobs'); apply(() => table($('jobs-content'), d.tasks, ['taskId','principalId','workspaceId','agent','tool','state','progress','stopMode'], row => row.canStop ? [button('Request cancel', () => command('jobs/' + encodeURIComponent(row.taskId) + '/cancel', {}), true)] : [])); }
   if (current === 'artifacts') { const visual = await request('visuals').catch(() => ({ available: false })); const d = await request('artifacts'); apply(() => { record($('artifacts-content'), { latest: visualMetadata(visual), download: d.available ? d.contentUrl : null }); if (d.available && d.contentUrl?.startsWith(base + 'artifacts/')) { const a = node('a', 'Download verified artifact'); a.href = d.contentUrl; a.download = ''; $('artifacts-content').append(a); } }); }
   if (current === 'diagnostics') {
@@ -201,7 +211,21 @@ function navigate() {
   $('freshness').textContent = 'Refreshing; no current snapshot yet…'; clearTimeout(timer); refresh();
 }
 document.querySelectorAll('[data-runtime]').forEach(b => b.addEventListener('click', () => { if (confirm(`Request ${b.dataset.runtime}?`)) command('runtime/actions', { operation: b.dataset.runtime }).catch(e => notice(e.message, true)); }));
-document.querySelectorAll('[data-integration]').forEach(b => b.addEventListener('click', () => command('connections/actions', { action: b.dataset.integration }).catch(e => notice(e.message, true))));
+document.querySelectorAll('[data-integration]').forEach(b => b.addEventListener('click', () => {
+  const action = b.dataset.integration;
+  if (action === 'chrome.request_access') {
+    const profile = $('chrome-profile')?.value || '';
+    if (!profile) { notice('Select a Chrome profile before requesting access.', true); return; }
+    command('connections/actions', { action, chromeProfile: profile }).catch(e => notice(e.message, true));
+    return;
+  }
+  if (action === 'chrome.disconnect') {
+    if (!confirm('Disconnect the trusted Chrome profile? Persistent access and the durable reconnect secret will be removed.')) return;
+    command('connections/actions', { action }).catch(e => notice(e.message, true));
+    return;
+  }
+  command('connections/actions', { action }).catch(e => notice(e.message, true));
+}));
 function bindShutdownDialog() {
   const dialog = $('shutdown-dialog'), trigger = $('shutdown');
   const confirmButton = $('shutdown-confirm'), cancelButton = $('shutdown-cancel');
