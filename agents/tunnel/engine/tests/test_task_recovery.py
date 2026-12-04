@@ -188,7 +188,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(plan['classification'], 'stale_uncertain_writer_no_replay')
             self.assertEqual((await self.orch.journal.get(write_id))['state'], 'orphaned')
             applied = self.value(await self.rpc('tools/call', {'name': 'zagent_task_recover',
-                'arguments': {'task_id': write_id, 'plan_only': False, 'expected_plan': plan['expected_plan']}))
+                'arguments': {'task_id': write_id, 'plan_only': False, 'expected_plan': plan['expected_plan']}}))
             self.assertEqual(applied['state'], 'failed')
             self.assertTrue(applied['audit_recorded'])
             # The original read-only search orphan shares the resource key.
