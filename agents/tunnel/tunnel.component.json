@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "system.tunnel",
   "product": "Zagent Tunnel",
-  "version": "4.1.0-zagent.3",
+  "version": "1.0.0",
   "baseline": {
     "source_component": "Tunnel 4.1.0",
     "frozen_baseline": "_baseline_private\\tunnel-4.1.0",
