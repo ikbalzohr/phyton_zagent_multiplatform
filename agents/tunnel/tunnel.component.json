@@ -23,6 +23,8 @@
     "relative_path": "agents\\tunnel\\transport\\tunnel-client.exe",
     "sha256": "fcc85a69ec0ad82518e4f8964f60c45e31787957782a0fc9c1b0c44e82d61b9b",
     "lifecycle_owner": "Zagent Core / NativeAgentSupervisor",
+    "optional": true,
+    "notes": "Control-plane client (tunnel-client.exe) from the private Tunnel 4.1.0 baseline; absent in local-only payloads. Core runs Router-only when no transport is configured.",
     "secrets_policy": "CONTROL_PLANE_TUNNEL_ID and CONTROL_PLANE_API_KEY are supplied only through process environment; never stored in tunnel.json or command-line arguments."
   },
   "processes": {

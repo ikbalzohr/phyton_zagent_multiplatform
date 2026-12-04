@@ -133,7 +133,28 @@ Set-EmbeddedPythonPath (Join-Path $filesOut "runtime\python")
 # Tunnel
 $tunnelOut = Join-Path $agentsOut "tunnel"
 Copy-Tree (Join-Path $Root "agents\tunnel\engine") (Join-Path $tunnelOut "engine") @("__pycache__","tests","docs") @("*.pyc","_probe_*")
-Copy-Tree (Join-Path $Root "agents\tunnel\transport") (Join-Path $tunnelOut "transport")
+# The control-plane transport (tunnel-client.exe) is optional: it ships only
+# with the private Tunnel 4.1.0 baseline. A local-only payload omits it and
+# Core runs Router-only; a payload that claims to include it must carry the
+# exact binary declared in tunnel.component.json.
+$tunnelComponent = Get-Content -LiteralPath (Join-Path $Root "agents\tunnel\tunnel.component.json") -Raw | ConvertFrom-Json
+$tunnelTransportSource = Join-Path $Root "agents\tunnel\transport"
+$tunnelTransportIncluded = $false
+if (Test-Path -LiteralPath $tunnelTransportSource -PathType Container) {
+  Copy-Tree $tunnelTransportSource (Join-Path $tunnelOut "transport")
+  $transportExe = Join-Path $tunnelOut "transport\tunnel-client.exe"
+  Require-File $transportExe
+  $expectedTransportHash = "$($tunnelComponent.transport.sha256)".ToLowerInvariant()
+  $transportHash = (Get-FileHash -LiteralPath $transportExe -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($transportHash -ne $expectedTransportHash) {
+    throw "Tunnel transport hash mismatch: expected $expectedTransportHash, got $transportHash."
+  }
+  $tunnelTransportIncluded = $true
+} elseif ($tunnelComponent.transport.optional -eq $true) {
+  Write-Warning "Tunnel transport not present; building local-only payload without control-plane tunnel-client.exe."
+} else {
+  throw "Required directory missing: $tunnelTransportSource"
+}
 Copy-Item -LiteralPath (Join-Path $Root "agents\tunnel\tunnel.component.json") -Destination $tunnelOut
 Copy-Tree (Join-Path $runtime "tunnel-python-3.11.9") (Join-Path $tunnelOut "runtime\python") @("__pycache__") @("*.pyc")
 Set-EmbeddedPythonPath (Join-Path $tunnelOut "runtime\python")
@@ -390,6 +411,7 @@ $payload = [pscustomobject]@{
     firefox_bundled = $false
     webkit_bundled = $false
     ffmpeg_bundled = $true
+    tunnel_transport_included = $tunnelTransportIncluded
   }
   files = $entries
 }
