@@ -98,6 +98,7 @@ public static class DashboardHost
         app.MapRazorPages();
         MapManagement(app, runtime, options);
         app.MapCoreSelfUpdate(runtime, options);
+        app.MapSourceUpdates(runtime, options);
         app.MapDiagnostics(runtime.Diagnostics, runtime.GetDiagnosticsSnapshot);
         // Only this process owns runtime. Browser unload/disconnect has no shutdown handler.
         await app.RunAsync();

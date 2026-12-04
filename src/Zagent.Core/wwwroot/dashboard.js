@@ -179,18 +179,21 @@ async function render(current, stamp) {
   }
   if (current === 'logs') { const d = await request('logs'); apply(() => table($('logs-content'), d.technical, ['timestampUtc','level','source','event','message'])); }
   if (current === 'settings') { const d = await request('settings'); apply(() => record($('settings-content'), d)); }
+  // 'updates' has no bounded polling: its content is driven only by the
+  // Check for updates / Update & Install buttons below, because a check
+  // runs git fetch in the source checkout and must not repeat every 3s.
 }
 async function refresh() {
   if (shutdownPhase !== 'idle' || busy || document.hidden) return;
   if (page === 'workspaces' && $('workspaces-content').querySelector('form')) { clearTimeout(timer); timer = setTimeout(refresh, 3000); return; }
   busy = true; const current = page, stamp = generation;
-  try { await render(current, stamp); if (stamp === generation) { $('freshness').textContent = `Last successful response: ${new Date().toLocaleTimeString()} · bounded polling · installation scope`; $('freshness').classList.remove('offline'); } }
+  try { await render(current, stamp); if (stamp === generation && current !== 'updates') { $('freshness').textContent = `Last successful response: ${new Date().toLocaleTimeString()} · bounded polling · installation scope`; $('freshness').classList.remove('offline'); } }
   catch (e) { if (stamp === generation) { $('freshness').textContent = 'OFFLINE / UNAVAILABLE — previous data is stale. ' + e.message; $('freshness').classList.add('offline'); } }
   finally { busy = false; clearTimeout(timer); if (shutdownPhase === 'idle') timer = setTimeout(refresh, $('freshness').classList.contains('offline') ? 10000 : 3000); }
 }
 function navigate() {
   if (shutdownPhase !== 'idle') return;
-  const allowed = ['overview','agents','workspaces','connections','jobs','artifacts','diagnostics','logs','settings'];
+  const allowed = ['overview','agents','workspaces','connections','jobs','artifacts','diagnostics','logs','settings','updates'];
   page = allowed.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'; generation++;
   document.querySelectorAll('.page').forEach(s => { s.hidden = s.id !== page; });
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.hash === '#' + page));
@@ -240,6 +243,55 @@ function bindShutdownDialog() {
   });
 }
 bindShutdownDialog();
+
+// Source updates: check only reads (git fetch + rev-parse in the owner's
+// local checkout). Apply is a deliberate owner click, never automatic, and
+// Core shuts down for it, so a lost connection after apply is expected.
+let sourceUpdateLatest = null;
+async function checkSourceUpdates() {
+  const status = $('updates-status'), content = $('updates-content'), apply = $('source-updates-apply');
+  status.textContent = 'Checking origin/zagent-v1…'; apply.disabled = true; sourceUpdateLatest = null;
+  try {
+    const d = await request('source-updates/check');
+    sourceUpdateLatest = d.update_available ? d.latest_commit : null;
+    apply.disabled = !d.update_available;
+    status.textContent = d.update_available
+      ? `Update available: ${d.behind_count} commit(s) behind origin/zagent-v1.`
+      : 'Already up to date with origin/zagent-v1.';
+    const rows = { installed_commit: d.installed_commit || 'unknown (INSTALLED_VERSION.json not found)',
+      source_head: d.source_head, latest_commit: d.latest_commit, branch: d.branch,
+      behind_count: d.behind_count, changed_files: (d.changed_files || []).join(', ') || 'none',
+      commits: (d.commits || []).join('\n') || 'none' };
+    content.replaceChildren(); const dl = node('dl'); dl.className = 'record';
+    Object.entries(rows).forEach(([k, v]) => { dl.append(node('dt', k), node('dd', String(v))); });
+    content.append(dl);
+  } catch (e) { status.textContent = 'Check failed: ' + e.message; notice(e.message, true); }
+}
+async function applySourceUpdates() {
+  const status = $('updates-status'), apply = $('source-updates-apply');
+  if (!sourceUpdateLatest) { status.textContent = 'Run Check for updates first.'; return; }
+  if (!confirm(`Install ${sourceUpdateLatest} from origin/zagent-v1? Core will shut down; the dashboard will disconnect while the update runs.`)) return;
+  apply.disabled = true;
+  const updateId = 'src-' + crypto.randomUUID().slice(0, 8);
+  try {
+    const result = await mutate('source-updates/apply', { updateId, expectedLatestCommit: sourceUpdateLatest });
+    status.textContent = 'Update accepted (worker ' + result.workerPid + '). Core is shutting down; the dashboard will disconnect. Reopen it in a few minutes and run Check for updates again.';
+    notice('Update worker started. Do not replay the apply request; the worker owns pull, tests, validation, publish, deploy, restart and rollback.');
+    // Poll the result journal while Core is still up; a disconnect here is
+    // expected, not a failure, and is not replayed.
+    for (let n = 0; n < 30; n++) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      try {
+        const outcome = await request('source-updates/' + encodeURIComponent(updateId));
+        status.textContent = 'Update ' + outcome.state + (outcome.reason ? ': ' + outcome.reason : '') + (outcome.installed_commit ? ' · installed ' + outcome.installed_commit : '');
+        if (['succeeded', 'failed', 'rolled_back', 'manual_recovery_required'].includes(outcome.state)) return;
+      } catch (e) { status.textContent = 'Core is shutting down for the update. Reopen the dashboard in a few minutes and run Check for updates again.'; return; }
+    }
+    status.textContent = 'Update still running after 60s. Do not replay it; reopen the dashboard later and run Check for updates again.';
+  } catch (e) { status.textContent = 'Update was not accepted: ' + e.message; notice(e.message, true); apply.disabled = false; }
+}
+$('source-updates-check').addEventListener('click', () => { checkSourceUpdates().catch(e => notice(e.message, true)); });
+$('source-updates-apply').addEventListener('click', () => { applySourceUpdates().catch(e => notice(e.message, true)); });
 
 $('profile-form').addEventListener('submit', async e => { e.preventDefault(); try {
   const values = Object.fromEntries(new FormData(e.target)); values.enabled = e.target.elements.enabled.checked;

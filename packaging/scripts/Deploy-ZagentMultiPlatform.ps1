@@ -8,6 +8,9 @@
 #   - Copies ONLY the published files over the install; never deletes the
 #     install root, never touches data/, config/ or credentials.
 #   - Verifies every copied file by SHA256 against the publish output.
+#   - Writes INSTALLED_VERSION.json in the install root when -InstalledCommit
+#     is given, so the dashboard check-update endpoint can compare the
+#     installed commit with origin/zagent-v1 without guessing from dates.
 #   - On a copy/verify failure BEFORE Core is started, restores the backup.
 #   - Optionally starts Core again via the repo's own
 #     packaging/scripts/Start-OwnerCore.ps1, then health-checks the dashboard.
@@ -36,6 +39,7 @@ param(
     [Parameter(Mandatory = $true)][string]$PublishRoot,
     [Parameter(Mandatory = $true)][string]$BackupRoot,
     [switch]$StartCore,
+    [string]$InstalledCommit = '',
     [string]$DotnetRoot = '',
     [string]$DashboardUrl = 'https://localhost:19444',
     [int]$HealthCheckRetries = 12,
@@ -152,6 +156,21 @@ try {
         }
     }
     Write-Output "Copy verified: $($plan.Count) files match the publish output."
+
+    # --- 5b. Record the installed commit for the dashboard check-update ---
+    if ($InstalledCommit) {
+        if ($InstalledCommit -notmatch '^[a-fA-F0-9]{40}$') { throw "InstalledCommit must be a 40-hex git commit: $InstalledCommit" }
+        $manifestPath = Join-Path $InstallRoot 'payload-manifest.json'
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "payload-manifest.json missing in install root; cannot record installed version." }
+        $version = [pscustomobject]@{
+            installed_commit = $InstalledCommit.ToLowerInvariant()
+            installed_at = [DateTimeOffset]::UtcNow.ToString('o')
+            payload_manifest_sha256 = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            suite_version = '1.0.0'
+        }
+        $version | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $InstallRoot 'INSTALLED_VERSION.json') -Encoding utf8
+        Write-Output "Installed version recorded: $($version.installed_commit)"
+    }
 
     if (-not $StartCore) {
         Write-Output 'DEPLOYED_NOT_STARTED: payload copied and verified. Start Core via the owner dashboard.'
