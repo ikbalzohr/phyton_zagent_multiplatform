@@ -396,14 +396,13 @@ try
                     target,
                     sourceV1));
 
-            var testChildSource =
-                Path.Combine(
-                    devRoot,
-                    "tests",
-                    "Zagent.TestChild",
-                    "bin",
-                    "Debug",
-                    "net10.0");
+            // Validation builds TestChild with -c Release in the source tree
+            // while ZAGENT_DEV_ROOT points at the (empty) evidence fixture,
+            // so the old hard-coded bin\Debug lookup under devRoot never
+            // found the exe. Search Release first, then Debug, under
+            // devRoot and under the current directory (the source root
+            // when run via Invoke-WindowsValidation.ps1).
+            var testChildSource = ResolveTestChildSource();
 
             var testChildTarget =
                 Path.Combine(
@@ -811,6 +810,29 @@ SetupEngine CreateEngine(
     new(
         initializer,
         new NoOpWindowsInstallationIntegration());
+
+string ResolveTestChildSource()
+{
+    var candidates = new[]
+    {
+        Path.Combine(devRoot, "tests", "Zagent.TestChild", "bin", "Release", "net10.0"),
+        Path.Combine(devRoot, "tests", "Zagent.TestChild", "bin", "Debug", "net10.0"),
+        Path.Combine(Directory.GetCurrentDirectory(), "tests", "Zagent.TestChild", "bin", "Release", "net10.0"),
+        Path.Combine(Directory.GetCurrentDirectory(), "tests", "Zagent.TestChild", "bin", "Debug", "net10.0"),
+    };
+
+    foreach (var candidate in candidates)
+    {
+        if (File.Exists(Path.Combine(candidate, "Zagent.TestChild.exe")))
+        {
+            return candidate;
+        }
+    }
+
+    throw new InvalidOperationException(
+        "Zagent.TestChild.exe was not found in any of the searched locations: " +
+        string.Join("; ", candidates));
+}
 
 async Task RunAsync(
     string name,
