@@ -50,13 +50,17 @@ jobs:
         # pytest is absent on the Windows test interpreter (see WORK.md).
         # Prerequisite on the runner: the agent Python 3.11 runtime with
         # agents/tunnel/engine/requirements.txt installed, on PATH as `python`.
+        # No -t: tests/ has no __init__.py, so the top-level directory must
+        # be tests itself; PYTHONPATH to engine (env below) is what makes
+        # `from router import ...` work. With -t . discovery fails with
+        # "Start directory is not importable: .../tests".
         shell: pwsh
         working-directory: agents/tunnel/engine
         env:
           PYTHONPATH: ${{ github.workspace }}\agents\tunnel\engine
         run: |
           python --version
-          python -m unittest discover -s tests -t . -v
+          python -m unittest discover -s tests -v
 
       - name: Windows validation (build + harnesses)
         shell: pwsh
