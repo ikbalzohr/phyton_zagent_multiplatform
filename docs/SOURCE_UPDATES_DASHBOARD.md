@@ -92,8 +92,12 @@ berhenti dan **tidak deploy**:
 1. `git fetch` + verifikasi head, `git status` harus bersih,
    `git pull --ff-only origin zagent-v1`, verifikasi HEAD sama
    dengan commit yang disetujui.
-2. Tes Router: `python -m unittest discover -s tests -t . -v` di
+2. Tes Router: `python -m unittest discover -s tests -v` di
    `agents/tunnel/engine` (Python runtime Tunnel dulu, lalu PATH).
+   Tanpa `-t .`: `tests/` tidak punya `__init__.py`, jadi top-level
+   discovery harus folder `tests` sendiri; yang membuat impor `router`
+   bekerja adalah `PYTHONPATH` ke `agents/tunnel/engine`. Dengan
+   `-t .` discovery gagal dengan "Start directory is not importable".
 3. `Invoke-WindowsValidation.ps1 -RunHarnesses` dengan EvidenceRoot
    baru di TEMP.
 4. `Publish-Core.ps1`, `Publish-Launcher.ps1`, `Publish-Setup.ps1`

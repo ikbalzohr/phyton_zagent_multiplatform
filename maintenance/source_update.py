@@ -241,10 +241,12 @@ def worker(install, data, source, update_id, expected_latest, core_pid, health_p
             raise RuntimeError("git_pull: HEAD is not the approved commit")
 
         # 2. Router tests — the gate. A failure stops the pipeline here.
+        # No -t: tests/ has no __init__.py, so top-level is tests itself;
+        # PYTHONPATH (engine) makes `from router import ...` work.
         python = router_python(install)
         env = os.environ.copy()
         env["PYTHONPATH"] = str(source / "agents" / "tunnel" / "engine")
-        run([python, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"],
+        run([python, "-m", "unittest", "discover", "-s", "tests", "-v"],
             source / "agents" / "tunnel" / "engine", "router_tests", env=env)
 
         # 3. Windows validation (build all .NET projects + harnesses).
