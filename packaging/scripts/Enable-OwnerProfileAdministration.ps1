@@ -5,7 +5,8 @@ param(
     [string]$OwnerPrincipal,
     [string]$WorkspaceId,
     [string]$DeviceId,
-    [string]$InstallationId
+    [string]$InstallationId,
+    [switch]$RefreshGrantMetadata
 )
 # Owner-local deployment only; never invoke via public Files shell tools.
 # Capability-only: ONE tunnel.json replacement. profiles.json is initialized later by Files.
@@ -33,7 +34,16 @@ $machine = (Read-StrictJson $machineBytes).Object
 if ($machine.install_root.TrimEnd('\') -ine $InstallRoot -or $machine.data_root.TrimEnd('\') -ine $data) { throw 'Existing enrolled install/DataRoot mismatch.' }
 $target = Join-Path $data 'tunnel\config\tunnel.json'
 $before = Read-BoundedBytes $target
-$next = New-ProfileAdministrationPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId
+$planNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$revision = 'oauth-full-' + [guid]::NewGuid().ToString('N')
+if ($RefreshGrantMetadata) {
+    Assert-ZagentOwnerConsole
+    $windowsPrincipal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if ($windowsPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Use normal non-elevated owner PowerShell.' }
+    $next = New-ProfileAdministrationRefreshPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId $planNow $revision
+} else {
+    $next = New-ProfileAdministrationPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId
+}
 if ([Convert]::ToBase64String($before) -ceq [Convert]::ToBase64String($next)) {
     Assert-ProfileAdminCoreStopped; Assert-SnapshotUnchanged $machinePath $machineBytes; Assert-SnapshotUnchanged $target $before
     Write-Output 'PROFILE_ADMIN_ALREADY_CURRENT; no writes; Core not started.'; return
@@ -53,7 +63,12 @@ Assert-SnapshotUnchanged $machinePath $machineBytes
 Assert-SnapshotUnchanged $target $before
 Assert-SnapshotUnchanged $backup $before
 Assert-SnapshotUnchanged $candidate $next
-$rechecked = New-ProfileAdministrationPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId
+if ($RefreshGrantMetadata) {
+    $null = New-ProfileAdministrationPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId
+    $rechecked = New-ProfileAdministrationRefreshPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId $planNow $revision
+} else {
+    $rechecked = New-ProfileAdministrationPlan $before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId
+}
 if ([Convert]::ToBase64String($next) -cne [Convert]::ToBase64String($rechecked)) { throw 'Capability plan changed before publish.' }
 Assert-ProfileAdminCoreStopped
 # PowerShell binds $null to an empty string for this .NET string parameter.
@@ -62,4 +77,9 @@ Assert-ProfileAdminCoreStopped
 Assert-MigrationPrivatePath $target
 Assert-SnapshotUnchanged $target $next
 Assert-SnapshotUnchanged $backup $before
-Write-Output ('PROFILE_ADMIN_CAPABILITY_APPLIED; exact readback verified; private backup=' + $backup + '; Core NOT_STARTED. No profile, command policy, OAuth, scope, expiry or revocation mutation.')
+if ($RefreshGrantMetadata) {
+    $grant = (Read-StrictJson $next).Object.resource_server.grants.PSObject.Properties[$OwnerPrincipal].Value
+    Write-Output ('PROFILE_ADMIN_CAPABILITY_APPLIED; exact readback verified; private backup=' + $backup + '; Core NOT_STARTED; policy_revision=' + $revision + '; expires_at=' + $grant.expires_at + '; no profile, command policy, scope or revocation mutation.')
+} else {
+    Write-Output ('PROFILE_ADMIN_CAPABILITY_APPLIED; exact readback verified; private backup=' + $backup + '; Core NOT_STARTED. No profile, command policy, OAuth, scope, expiry or revocation mutation.')
+}

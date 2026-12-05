@@ -129,3 +129,25 @@ function New-ProfileAdministrationPlan([byte[]]$Before, [string]$OwnerPrincipal,
     $null = Read-StrictJson $next
     return ,$next
 }
+# Explicit owner-approved fresh-install refresh; the default plan remains capability-only.
+# Use the same captured time/revision for the pre-publish recheck, and separately
+# verify that the original grant is still active at publication.
+function New-ProfileAdministrationRefreshPlan([byte[]]$Before, [string]$OwnerPrincipal,
+    [string]$WorkspaceId, [string]$DeviceId, [string]$InstallationId,
+    [long]$Now, [string]$PolicyRevision) {
+    if ($PolicyRevision -cnotmatch '\Aoauth-full-[0-9a-f]{32}\z') { throw 'Explicit fresh policy revision required.' }
+    $plan = New-ProfileAdministrationPlan $Before $OwnerPrincipal $WorkspaceId $DeviceId $InstallationId $Now
+    $old = (Read-StrictJson $Before).Object.resource_server
+    $grant = $old.grants.PSObject.Properties[$OwnerPrincipal].Value
+    if ($null -ne $grant.PSObject.Properties['profile_management']) { throw 'Profile management already exists; explicit review required.' }
+    if ($old.policy_revision -isnot [string] -or $old.policy_revision -ceq $PolicyRevision) { throw 'Policy revision must change.' }
+    $text = Set-ProfileAdminMember ($utf8.GetString($plan)) @('resource_server') 'policy_revision' (ConvertTo-Json -InputObject $PolicyRevision -Compress)
+    if ([long]$grant.expires_at - $Now -lt 86400) {
+        $expiry = $Now + 604800
+        $text = Set-ProfileAdminMember $text @('resource_server','grants',$OwnerPrincipal) 'expires_at' (ConvertTo-Json -InputObject $expiry -Compress)
+    }
+    $next = $utf8.GetBytes($text)
+    if ($next.Length -gt 1048576) { throw 'Refresh candidate exceeds consumer bound.' }
+    $null = Read-StrictJson $next
+    return ,$next
+}

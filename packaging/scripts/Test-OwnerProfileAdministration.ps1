@@ -71,16 +71,34 @@ foreach ($path in @(
 }
 Assert-FixtureDeny { Read-StrictJson ($utf8.GetBytes('{"x":1,"x":2}')) } 'duplicate key'
 Assert-FixtureDeny { Read-StrictJson ($utf8.GetBytes('{"x":NaN}')) } 'NaN'
+# Owner-approved refresh is deterministic, retains unrelated fields and refuses re-enrollment.
+$revision = 'oauth-full-1234567890abcdef1234567890abcdef'
+$refresh = New-ProfileAdministrationRefreshPlan $before 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' $now $revision
+$refreshed = (Read-StrictJson $refresh).Object
+Assert-Fixture ($refreshed.resource_server.policy_revision -ceq $revision) 'refresh rotates revision'
+Assert-Fixture ($refreshed.resource_server.grants.'fixture-principal'.expires_at -eq ($now+604800)) 'short grant renewed seven days'
+Assert-Fixture ($refreshed.resource_server.grants.'fixture-principal'.files_resource.profile_id -ceq '_-fixture') 'default retained'
+Assert-Fixture ($refreshed.resource_server.grants.'other-principal'.expires_at -eq ($now+3600)) 'other principal unchanged'
+$againRefresh = New-ProfileAdministrationRefreshPlan $before 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' $now $revision
+Assert-Fixture ([Convert]::ToBase64String($againRefresh) -ceq [Convert]::ToBase64String($refresh)) 'refresh deterministic'
+$long = (Read-StrictJson $before).Object
+$long.resource_server.grants.'fixture-principal'.expires_at = $now+86400
+$longBytes = $utf8.GetBytes((ConvertTo-Json -InputObject $long -Depth 32 -Compress))
+$longNext = (Read-StrictJson (New-ProfileAdministrationRefreshPlan $longBytes 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' $now $revision)).Object
+Assert-Fixture ($longNext.resource_server.grants.'fixture-principal'.expires_at -eq ($now+86400)) '24h expiry preserved'
+Assert-FixtureDeny { New-ProfileAdministrationRefreshPlan $before 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' ($now+3600) $revision } 'refresh expired grant'
+Assert-FixtureDeny { New-ProfileAdministrationRefreshPlan $next 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' $now $revision } 'existing capability refresh'
+Assert-FixtureDeny { New-ProfileAdministrationRefreshPlan $before 'fixture-principal' 'fixture-workspace' 'fixture-device' 'fixture-installation' $now 'invalid' } 'bad revision'
 # Exercise conservative stopped gate with fixture process metadata, without inspecting the host.
-function Get-CimInstance { param($ClassName,$Filter); return @($script:fixtureProcesses) }
-$script:fixtureProcesses=@(); Assert-ProfileAdminCoreStopped
+function Get-CimInstance { param($ClassName,$Filter); return @($fixtureProcesses) }
+$fixtureProcesses=@(); Assert-ProfileAdminCoreStopped
 foreach ($name in @('Zagent.Core.exe','dotnet.exe','dotnet')) {
-    $script:fixtureProcesses=@([pscustomobject]@{Name=$name;ExecutablePath=$null})
+    $fixtureProcesses=@([pscustomobject]@{Name=$name;ExecutablePath=$null})
     Assert-FixtureDeny { Assert-ProfileAdminCoreStopped } ('any process '+$name)
 }
 # Real disposable file/ACL/snapshot/backup/readback gate. The mocked process inventory
 # is intentionally scoped to this fixture; the deployment helper itself always queries CIM.
-$script:fixtureProcesses=@()
+$fixtureProcesses=@()
 $fixtureRoot=Join-Path $env:LOCALAPPDATA ('Zagent-profile-admin-fixture-'+[guid]::NewGuid().ToString('N'))
 New-ZagentPrivateDirectory $fixtureRoot
 $install=Join-Path $fixtureRoot 'install'; $data=Join-Path $fixtureRoot 'data'
@@ -104,7 +122,7 @@ Assert-MigrationPrivatePath $backups[0].FullName
 & (Join-Path $PSScriptRoot 'Enable-OwnerProfileAdministration.ps1') -InstallRoot $install -DataRoot $data -OwnerPrincipal 'fixture-principal' -WorkspaceId 'fixture-workspace' -DeviceId 'fixture-device' -InstallationId 'fixture-installation'
 Assert-Fixture (@(Get-ChildItem -LiteralPath (Split-Path -Parent $target) -Filter '*.bak').Count -eq 1) 'no-op creates no backup'
 Assert-FixtureDeny { Assert-SnapshotUnchanged $target $before } 'stale snapshot'
-$script:fixtureProcesses=@([pscustomobject]@{Name='dotnet.exe'})
+$fixtureProcesses=@([pscustomobject]@{Name='dotnet.exe'})
 Assert-FixtureDeny { & (Join-Path $PSScriptRoot 'Enable-OwnerProfileAdministration.ps1') -InstallRoot $install -DataRoot $data -OwnerPrincipal 'fixture-principal' -WorkspaceId 'fixture-workspace' -DeviceId 'fixture-device' -InstallationId 'fixture-installation' } 'entry denies ambiguous host before write'
 Assert-SnapshotUnchanged $target $next
 Remove-Item Function:\Get-CimInstance
