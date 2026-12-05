@@ -60,6 +60,10 @@ New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
 
 $filesPy = Ensure-EmbeddedPython "files-python-3.11.9" (Join-Path $LockRoot "files.requirements.lock")
 $tunnelPy = Ensure-EmbeddedPython "tunnel-python-3.11.9" (Join-Path $LockRoot "tunnel.requirements.lock")
+# The Router imports Draft202012Validator at startup. Reject incomplete or stale
+# portable runtimes before they can be shipped (including missing transitive deps).
+& (Join-Path $PSScriptRoot "Assert-TunnelRuntime.ps1") -PythonRoot $tunnelPy
+
 $arcmapPy = Ensure-EmbeddedPython "arcmap-python-3.11.9" (Join-Path $LockRoot "arcmap.requirements.lock")
 
 $nodeRoot = Join-Path $runtimeRoot "node-24.19.0"

@@ -158,6 +158,10 @@ if (Test-Path -LiteralPath $tunnelTransportSource -PathType Container) {
 Copy-Item -LiteralPath (Join-Path $Root "agents\tunnel\tunnel.component.json") -Destination $tunnelOut
 Copy-Tree (Join-Path $runtime "tunnel-python-3.11.9") (Join-Path $tunnelOut "runtime\python") @("__pycache__") @("*.pyc")
 Set-EmbeddedPythonPath (Join-Path $tunnelOut "runtime\python")
+# The Router imports Draft202012Validator at startup. Reject incomplete or stale
+# portable runtimes before they can be shipped (including missing transitive deps).
+& (Join-Path $PSScriptRoot "Assert-TunnelRuntime.ps1") -PythonRoot (Join-Path $tunnelOut "runtime\python")
+
 
 # Web
 $webOut = Join-Path $agentsOut "web"
