@@ -270,7 +270,7 @@ try {
         ciphertext            = [Convert]::ToBase64String($cipherBytes)
         expires_at            = [DateTimeOffset]::UtcNow.AddHours(6).ToUnixTimeSeconds()
     }
-    [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Compress), [Text.Encoding]::new($false))
+    [IO.File]::WriteAllText($packagePath, ($package | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     Write-Host '  package written (ciphertext only, no plaintext secret).'
 
     Write-Host 'Step 6/10: importing DPAPI credential...'
