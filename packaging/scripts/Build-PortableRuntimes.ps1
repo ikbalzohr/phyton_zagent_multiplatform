@@ -66,6 +66,8 @@ $tunnelPy = Ensure-EmbeddedPython "tunnel-python-3.11.9" (Join-Path $LockRoot "t
 
 $arcmapPy = Ensure-EmbeddedPython "arcmap-python-3.11.9" (Join-Path $LockRoot "arcmap.requirements.lock")
 
+& (Join-Path $PSScriptRoot "Build-ArcMapVendor27.ps1") -BootstrapPython $basePython -Wheelhouse $Wheelhouse -OutputRoot (Join-Path $runtimeRoot "arcmap-vendor27") | Out-Null
+
 $nodeRoot = Join-Path $runtimeRoot "node-24.19.0"
 $nodeExe = Join-Path $nodeRoot "node.exe"
 if (-not (Test-Path $nodeExe)) {

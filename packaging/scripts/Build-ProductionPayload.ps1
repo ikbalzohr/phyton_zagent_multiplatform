@@ -104,6 +104,8 @@ foreach ($name in @(
   Require-Dir (Join-Path $runtime $name)
 }
 
+$vendor27Source = Join-Path $runtime "arcmap-vendor27"
+& (Join-Path $PSScriptRoot "Assert-ArcMapVendor27.ps1") -VendorRoot $vendor27Source | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
 Copy-Tree (Join-Path $publish "core") $OutputRoot
 Copy-Item -LiteralPath $setup -Destination (Join-Path $OutputRoot "Zagent.Setup.exe")
@@ -245,17 +247,11 @@ $arcmapVendor27Included = $false
 foreach ($part in @("arcmap_bridge","config","data_manager","mcp_server","orchestrator","profiles","stage2","stage3")) {
   Copy-Tree (Join-Path $Root ("agents\arcmap\engine\" + $part)) (Join-Path $arcEngine $part) @("__pycache__","tests","docs") @("*.pyc","*.pytc","_probe_*")
 }
-# The vendored Python 2.7 dependencies (vendor27) are optional: the ArcMap
-# bridge adds the directory to sys.path only if it exists, so a payload
-# without it still runs and the bridge simply loads without the vendored
-# packages. vendor27 was never committed to this repo.
-$vendor27Source = Join-Path $Root "agents\arcmap\engine\vendor27"
-if (Test-Path -LiteralPath $vendor27Source -PathType Container) {
-  Copy-Tree $vendor27Source (Join-Path $arcEngine "vendor27") @("__pycache__","tests","docs") @("*.pyc","*.pytc","_probe_*")
-  $arcmapVendor27Included = $true
-} else {
-  Write-Warning "ArcMap vendor27 not present; building payload without vendored Python 2.7 dependencies. The ArcMap bridge loads without it."
-}
+# ArcMap 10.6.1 layout depends on the pinned 32-bit Python 2.7 COM wheels.
+# Refuse to ship a payload which silently loses these dependencies.
+Copy-Tree $vendor27Source (Join-Path $arcEngine "vendor27")
+& (Join-Path $PSScriptRoot "Assert-ArcMapVendor27.ps1") -VendorRoot (Join-Path $arcEngine "vendor27") | Out-Null
+$arcmapVendor27Included = $true
 
 foreach ($file in @("requirements-mcp.txt","VERSION","BUILD_INFO.json","BUILD_MANIFEST.json","ZAGENT_BUILD_INFO.json","README.md")) {
   $source = Join-Path $Root ("agents\arcmap\engine\" + $file)
