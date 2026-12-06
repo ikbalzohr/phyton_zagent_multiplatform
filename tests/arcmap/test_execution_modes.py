@@ -90,6 +90,27 @@ def decoded(result):
 
 
 class Routing(unittest.TestCase):
+    def test_stage3_health_authenticated_read_dispatch(self):
+        self.assertIn('arcmap_stage3_health', server._registered_tool_names(server.mcp))
+        with patch.object(server.services, 'call', wraps=server.services.call) as call:
+            result = self.invoke('arcmap_stage3_health', {}, raw_context())
+            self.assertTrue(result['ok'], result)
+            call.assert_called_once_with('stage3_health', kind='read')
+        self.assertEqual([('stage3_health', {})], self.calls)
+        self.assertEqual(self.observed, result['context'])
+
+    def test_stage3_health_preserves_ingress_guards(self):
+        with self.assertRaisesRegex(PermissionError, 'WRITE_SCOPE_REQUIRED'):
+            self.invoke('arcmap_stage3_create_text', {'text': 'fixture'}, raw_context())
+        for changes in ({'device_id': 'other'}, {'deadline': time.time() - 1},
+                        {'effective_resources': []},
+                        {'effective_resources': [{'kind': 'files', 'resource_id': 'other'}]}):
+            with self.subTest(changes=changes), self.assertRaises(PermissionError):
+                self.invoke('arcmap_stage3_health', {}, raw_context(**changes))
+        with self.assertRaises(PermissionError):
+            asyncio.run(server.mcp.call_tool('arcmap_stage3_health', {}, None))
+        self.assertEqual([], self.calls)
+
     def test_unknown_action_arguments_are_rejected_by_actual_sdk_before_dispatch(self):
         for name, args in (('arcmap_inspect_map', {'mode': 'attached', 'action': 'export'}),
                            ('arcmap_execution_capabilities', {'action': 'mutate'})):
