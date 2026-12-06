@@ -14,7 +14,7 @@
       "2.1.0",
       "3.0.0"
     ],
-    "canonical_reason": "Frozen Stage 3 baseline 124 tools; Orchestrator +8 to 132; Native Layer Properties +6, Existing Grid/Graticule +6, Smart Corner +7 to 151; ARC-05..10 +9 to 160."
+    "canonical_reason": "Frozen Stage 3 baseline 124 tools; Orchestrator +8 to 132; Native Layer Properties +6, Existing Grid/Graticule +6, Smart Corner +7 to 151; ARC-05..10 +9 to 160. Execution Capabilities + Inspect Map + Print Ready Template +3 to 163."
   },
   "fingerprint_status": "BASELINE_VALUES_RETAINED_RECOMPUTE_BEFORE_RELEASE",
   "engine": {
@@ -202,6 +202,11 @@
       "status": "DEV_UNIT_TESTED_LIVE_ACCEPTANCE_PENDING",
       "tools": 9,
       "new_total": 160
+    },
+    "execution_inspect_print": {
+      "status": "DEV_UNIT_TESTED_LIVE_ACCEPTANCE_PENDING",
+      "tools": 3,
+      "new_total": 163
     }
   }
 }

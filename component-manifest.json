@@ -50,7 +50,9 @@
       "product_line": "zagent-arcmap-v1",
       "canonical_version": "1.0.0",
       "source": "agents/arcmap/engine",
-      "baseline_product_version": "3.0.1-zagent.1"
+      "baseline_product_version": "3.0.1-zagent.1",
+      "public_tools": 163,
+      "capability_registry_entries": 163
     },
     "qgis": {
       "product_line": "zagent-qgis-v1",
