@@ -87,6 +87,16 @@ jobs:
       #   playwright-browsers) which are not guaranteed to exist on a
       #   fresh runner. Enable it only once those inputs are present and
       #   the payload step has been run once by hand on this machine.
+      #   Since 4e77c3e the payload build ALSO requires the validated
+      #   packaging\runtime\arcmap-vendor27 tree (Python 2.7 COM runtime,
+      #   pywin32 228 + comtypes 1.2.1; see
+      #   docs/ARCMAP_VENDOR27_COM_RUNTIME.md) and fails without it.
+      #   Before enabling the payload step, add a runtime-build step
+      #   first: packaging\scripts\Build-PortableRuntimes.ps1
+      #   (mandatory -CacheRoot, -BootstrapPython, -LockRoot, -Wheelhouse;
+      #   it invokes Build-ArcMapVendor27.ps1) — or Build-ArcMapVendor27.ps1
+      #   alone for vendor27 only. Do NOT copy a vendor tree from another
+      #   installation and do NOT pip-install into shared ArcGIS Python.
 
       - name: Deploy published payload
         shell: pwsh
