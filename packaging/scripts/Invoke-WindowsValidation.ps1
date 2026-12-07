@@ -9,6 +9,11 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 $sdk = Initialize-ZagentBuild -Root $root -Dotnet $Dotnet
+# Zagent.SupervisorTests spawns its child agents via "$env:DOTNET_ROOT\dotnet.exe"
+# (tests/Zagent.SupervisorTests/Program.cs CreateDefinition) and fails closed
+# when the variable is unset. The update worker is spawned by Core, whose
+# environment has no DOTNET_ROOT, so derive it from the resolved SDK path.
+$env:DOTNET_ROOT = Split-Path $sdk -Parent
 $evidence = [IO.Path]::GetFullPath($EvidenceRoot).TrimEnd('\')
 $source = [IO.Path]::GetFullPath($root).TrimEnd('\')
 if ($evidence.Equals($source,[StringComparison]::OrdinalIgnoreCase) -or $evidence.StartsWith($source+'\',[StringComparison]::OrdinalIgnoreCase) -or $source.StartsWith($evidence+'\',[StringComparison]::OrdinalIgnoreCase)) {
