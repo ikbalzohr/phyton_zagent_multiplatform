@@ -291,10 +291,50 @@ async function checkSourceUpdates() {
     content.append(dl);
   } catch (e) { status.textContent = 'Check failed: ' + e.message; notice(e.message, true); }
 }
+// Source updates: the confirmation is an in-page <dialog>, not window.confirm().
+// A native confirm() is auto-dismissed (or never surfaces) under browser
+// automation, so an automated click silently aborted the apply; a <dialog> is
+// part of the DOM, so both a human and automation can click its buttons.
+// The dialog is built here (not in Index.cshtml) so this fix works on the
+// running install without a rebuild; it reuses the shutdown dialog styling.
+function sourceUpdatesDialog() {
+  let dialog = $('source-updates-dialog');
+  if (dialog) return dialog;
+  dialog = document.createElement('dialog');
+  dialog.id = 'source-updates-dialog';
+  dialog.className = 'shutdown-dialog';
+  dialog.setAttribute('aria-labelledby', 'source-updates-title');
+  const title = document.createElement('h2');
+  title.id = 'source-updates-title'; title.textContent = 'Install update?';
+  const text = document.createElement('p');
+  text.id = 'source-updates-description';
+  const actions = document.createElement('div');
+  actions.className = 'shutdown-actions';
+  const cancel = document.createElement('button');
+  cancel.id = 'source-updates-cancel'; cancel.type = 'button'; cancel.className = 'secondary'; cancel.textContent = 'Cancel';
+  const confirmButton = document.createElement('button');
+  confirmButton.id = 'source-updates-confirm'; confirmButton.type = 'button'; confirmButton.textContent = 'Update & Install';
+  actions.append(cancel, confirmButton);
+  dialog.append(title, text, actions);
+  document.body.append(dialog);
+  cancel.addEventListener('click', () => { dialog.close(); });
+  confirmButton.addEventListener('click', () => { if (!dialog.open) return; dialog.close(); applySourceUpdates().catch(e => notice(e.message, true)); });
+  return dialog;
+}
+function bindSourceUpdatesDialog() {
+  const apply = $('source-updates-apply');
+  apply.addEventListener('click', () => {
+    if (!sourceUpdateLatest) { $('updates-status').textContent = 'Run Check for updates first.'; return; }
+    const dialog = sourceUpdatesDialog();
+    if (dialog.open) return;
+    $('source-updates-description').textContent = `Install ${sourceUpdateLatest} from origin/zagent-v1? Core will shut down; the dashboard will disconnect while the update runs.`;
+    dialog.showModal();
+    $('source-updates-cancel').focus();
+  });
+}
 async function applySourceUpdates() {
   const status = $('updates-status'), apply = $('source-updates-apply');
   if (!sourceUpdateLatest) { status.textContent = 'Run Check for updates first.'; return; }
-  if (!confirm(`Install ${sourceUpdateLatest} from origin/zagent-v1? Core will shut down; the dashboard will disconnect while the update runs.`)) return;
   apply.disabled = true;
   const updateId = 'src-' + crypto.randomUUID().slice(0, 8);
   try {
@@ -315,7 +355,7 @@ async function applySourceUpdates() {
   } catch (e) { status.textContent = 'Update was not accepted: ' + e.message; notice(e.message, true); apply.disabled = false; }
 }
 $('source-updates-check').addEventListener('click', () => { checkSourceUpdates().catch(e => notice(e.message, true)); });
-$('source-updates-apply').addEventListener('click', () => { applySourceUpdates().catch(e => notice(e.message, true)); });
+bindSourceUpdatesDialog();
 
 $('profile-form').addEventListener('submit', async e => { e.preventDefault(); try {
   const values = Object.fromEntries(new FormData(e.target)); values.enabled = e.target.elements.enabled.checked;
