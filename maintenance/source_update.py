@@ -181,14 +181,35 @@ def reachable(port=19444, timeout=75):
     return False
 
 
+def _python_has_pytest(python):
+    """True when the given Python can import pytest (the Router tests need it)."""
+    try:
+        result = subprocess.run(
+            [python, "-c", "import pytest"], capture_output=True, timeout=60)
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
 def router_python(install):
-    """Python for the Router tests: the tunnel runtime python first, then PATH."""
+    """Python for the Router tests: prefer one that can import pytest.
+
+    The bundled tunnel runtime python is the first choice when it has pytest;
+    otherwise fall back to the PATH python (the owner's Python 3.11 has it).
+    A python without pytest cannot run the suite: two test modules import it.
+    """
     bundled = install / "agents" / "tunnel" / "runtime" / "python" / "python.exe"
+    candidates = []
     if bundled.is_file():
-        return str(bundled)
+        candidates.append(str(bundled))
     found = shutil.which("python") or shutil.which("python3")
-    if found:
-        return found
+    if found and found not in candidates:
+        candidates.append(found)
+    for candidate in candidates:
+        if _python_has_pytest(candidate):
+            return candidate
+    if candidates:
+        return candidates[0]
     raise RuntimeError("router_tests: no Python 3.11 found (tunnel runtime or PATH)")
 
 
