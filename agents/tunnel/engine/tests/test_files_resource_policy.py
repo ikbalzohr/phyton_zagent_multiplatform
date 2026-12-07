@@ -99,7 +99,7 @@ class FilesResourcePolicyTests(unittest.TestCase):
         request = SimpleNamespace(request_context=SimpleNamespace(
             request=SimpleNamespace(headers={"x-zagent-internal-token": "k"*32}),
             meta={"zagent.execution_context": context}))
-        with patch.dict("os.environ", {"ZAGENT_INTERNAL_TOKEN": "k"*32, "ZAGENT_DEVICE_ID": "device"}):
+        with patch.dict("os.environ", {"ZAGENT_INTERNAL_TOKEN": "k"*32, "ZAGENT_DEVICE_ID": "device", "ZAGENT_INSTALLATION_ID": "install"}):
             verified = consumer.verify(consumer.request_meta(request), "files_stat", {})
             self.assertEqual(verified["effective_resources"][0]["profile_id"], "approved-repo")
             self.assertEqual(verified["session_id"], consumer.owner_key(context))
