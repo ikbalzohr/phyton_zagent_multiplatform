@@ -120,6 +120,17 @@ foreach ($helper in @("Provision-WindowsDashboard.ps1", "WindowsDashboard-Provis
 }
 Copy-Item -LiteralPath (Join-Path $Root "component-manifest.json") -Destination $OutputRoot
 
+# Source-update worker: the dashboard's Update & Install gate requires
+# maintenance/source_update.py in the installed payload. Fail closed if
+# the worker is missing, so a payload can never again ship without it.
+$sourceUpdateWorkerIncluded = $false
+$maintenanceOut = Join-Path $OutputRoot "maintenance"
+New-Item -ItemType Directory -Force -Path $maintenanceOut | Out-Null
+$sourceUpdateWorker = Join-Path $Root "maintenance\source_update.py"
+Require-File $sourceUpdateWorker
+Copy-Item -LiteralPath $sourceUpdateWorker -Destination $maintenanceOut
+$sourceUpdateWorkerIncluded = $true
+
 $agentsOut = Join-Path $OutputRoot "agents"
 New-Item -ItemType Directory -Force -Path $agentsOut | Out-Null
 
@@ -425,6 +436,7 @@ $payload = [pscustomobject]@{
     ffmpeg_bundled = $true
     tunnel_transport_included = $tunnelTransportIncluded
     arcmap_vendor27_included = $arcmapVendor27Included
+    source_update_worker_included = $sourceUpdateWorkerIncluded
   }
   files = $entries
 }
