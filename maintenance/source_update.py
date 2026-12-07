@@ -195,13 +195,18 @@ def router_python(install):
     """Python for the Router tests: prefer one that can import pytest.
 
     The bundled tunnel runtime python is the first choice when it has pytest;
-    otherwise fall back to the PATH python (the owner's Python 3.11 has it).
-    A python without pytest cannot run the suite: two test modules import it.
+    otherwise try the owner's Python 3.11 (its install path may not be on the
+    worker's PATH) and then the PATH python. A python without pytest cannot
+    run the suite: two test modules import it.
     """
     bundled = install / "agents" / "tunnel" / "runtime" / "python" / "python.exe"
     candidates = []
     if bundled.is_file():
         candidates.append(str(bundled))
+    owner_python = Path(
+        r"C:\Users\fazrin\AppData\Local\Programs\Python\Python311\python.exe")
+    if owner_python.is_file() and str(owner_python) not in candidates:
+        candidates.append(str(owner_python))
     found = shutil.which("python") or shutil.which("python3")
     if found and found not in candidates:
         candidates.append(found)
