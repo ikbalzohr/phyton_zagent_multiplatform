@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -175,6 +176,19 @@ class MCPRegistry:
             headers["X-Zagent-Internal-Token"] = internal_token()
         if state.session_id:
             headers["Mcp-Session-Id"] = state.session_id
+        # The Web engine's MCP SDK (v2 createMcpHandler) does not forward
+        # params._meta to the tool handler's extra._meta, so also deliver the
+        # execution context in a header the engine reads directly. The header
+        # is only trusted by the engine after the internal token is validated.
+        # Other upstreams ignore the unknown header.
+        try:
+            exec_ctx = payload.get("params", {}).get("_meta", {}).get("zagent.execution_context")
+        except AttributeError:
+            exec_ctx = None
+        if isinstance(exec_ctx, dict) and exec_ctx:
+            headers["X-Zagent-Execution-Context"] = base64.b64encode(
+                json.dumps(exec_ctx, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).decode("ascii")
         client = self._client(state)
         response = await client.post(
             state.service["url"],

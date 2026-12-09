@@ -11,6 +11,28 @@ export interface ExecutionContext {
 }
 export const executionContext = new AsyncLocalStorage<ExecutionContext>();
 export const internalTransport = new AsyncLocalStorage<boolean>();
+/** Execution context delivered via the X-Zagent-Execution-Context header.
+ * The MCP SDK (v2 createMcpHandler) does not forward params._meta to the
+ * tool handler's extra._meta, so the /mcp route reads the header (only
+ * after the internal token has been validated) and carries the context
+ * here. verifyExecutionContext prefers this over extra._meta. */
+export const headerExecutionContext = new AsyncLocalStorage<any>();
+
+/** Parse the X-Zagent-Execution-Context header (base64 JSON). Returns null
+ * when the header is missing or malformed; the caller then falls back to
+ * extra._meta. The parsed context is still fully validated by
+ * verifyExecutionContext, so a malformed value cannot grant authority. */
+export function parseExecutionContextHeader(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(value, 'base64').toString('utf8'));
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function authenticateInternalToken(value: unknown): boolean {
   const key = Buffer.from(process.env.ZAGENT_INTERNAL_TOKEN ?? '', 'utf8');
@@ -21,7 +43,7 @@ export function authenticateInternalToken(value: unknown): boolean {
 /** Authority exists only within an authenticated private HTTP request. */
 export function verifyExecutionContext(tool: string, args: unknown, extra: any): ExecutionContext {
   if (internalTransport.getStore() !== true) throw new Error('AUTHENTICATED_INTERNAL_CHANNEL_REQUIRED');
-  const ctx = extra?._meta?.['zagent.execution_context'];
+  const ctx = headerExecutionContext.getStore() ?? extra?._meta?.['zagent.execution_context'];
   if (!ctx || typeof ctx !== 'object') throw new Error('AUTHENTICATED_EXECUTION_CONTEXT_REQUIRED');
   if (ctx.context_version !== 1) throw new Error('UNSUPPORTED_CONTEXT_VERSION');
   for (const field of ['principal_id','workspace_id','device_id','operation_id','request_id','trace_id']) {

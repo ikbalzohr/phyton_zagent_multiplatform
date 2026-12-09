@@ -114,6 +114,14 @@ public static class InternalManagementChannel
                     };
                     // The authenticated HTTP token establishes trust; no backend verifies a custom HMAC.
                     parameters["_meta"] = new JsonObject { ["zagent.execution_context"] = context };
+                    // The MCP SDK (v2 createMcpHandler) does not forward params._meta to the
+                    // tool handler's extra._meta, so also deliver the context in a header
+                    // that the engine reads directly. The header is only trusted when the
+                    // internal token (checked by the engine before this header is read) is valid.
+                    request.Headers.Remove("X-Zagent-Execution-Context");
+                    request.Headers.Add(
+                        "X-Zagent-Execution-Context",
+                        Convert.ToBase64String(Encoding.UTF8.GetBytes(context.ToJsonString())));
                     request.Content.Dispose();
                     request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
                 }

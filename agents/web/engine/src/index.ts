@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { authenticateInternalToken, internalTransport } from "./server/executionContext.js";
+import { authenticateInternalToken, internalTransport, headerExecutionContext, parseExecutionContextHeader } from "./server/executionContext.js";
 import {
   hostHeaderValidation,
   originValidation,
@@ -81,7 +81,17 @@ const httpServer = createServer((req, res) => {
     res.end(JSON.stringify({ok:false, error:'AUTHENTICATED_INTERNAL_CHANNEL_REQUIRED'}));
     return;
   }
-  internalTransport.run(true, () => { void nodeHandler(req, res); });
+  // The MCP SDK (v2 createMcpHandler) does not forward params._meta to the
+  // tool handler's extra._meta. Core (and the Router) therefore also send
+  // the execution context in the X-Zagent-Execution-Context header
+  // (base64 JSON). It is only trusted here because the internal token
+  // above has already been validated; verifyExecutionContext still
+  // validates the context itself. A missing or malformed header simply
+  // falls back to extra._meta.
+  const headerContext = parseExecutionContextHeader(req.headers['x-zagent-execution-context']);
+  const dispatch = () => { internalTransport.run(true, () => { void nodeHandler(req, res); }); };
+  if (headerContext) headerExecutionContext.run(headerContext, dispatch);
+  else dispatch();
 });
 
 httpServer.listen(port, host, () => {
