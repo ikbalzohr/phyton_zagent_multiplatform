@@ -16,6 +16,7 @@ import {
 import { DATA_ROOT } from "../config/paths.js";
 import { loadSettings, loadTargets, saveTargets } from "../config/store.js";
 import type { BrowserName, WebTarget, ZagentWebSettings } from "../types/config.js";
+import { installAgentCursor, isAgentCursorEnabled } from "./AgentCursor.js";
 import { redactHeaders, validateNavigableUrl } from "../utils/security.js";
 
 type NetworkRecord = {
@@ -326,6 +327,8 @@ export class BrowserManager {
   }
 
   private bindPage(page: Page): void {
+    // Show the agent cursor on every page the engine controls.
+    installAgentCursor(page, isAgentCursorEnabled(this.settings)).catch(() => undefined);
     page.on("console", (msg: ConsoleMessage) => {
       this.consoleEvents.push({
         type: msg.type(),

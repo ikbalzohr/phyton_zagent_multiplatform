@@ -35,6 +35,7 @@ export interface ZagentWebSettings {
   logsDir: string;
   enableJavascriptEvaluation: boolean;
   enableNetworkInterception: boolean;
+  showAgentCursor?: boolean;
   maxNetworkEvents: number;
   maxConsoleEvents: number;
   redactHeaders: string[];
