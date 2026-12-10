@@ -48,12 +48,28 @@ public static class DashboardSourceUpdates
             if (local is null || latest is null || local.Value.ExitCode != 0 || latest.Value.ExitCode != 0 ||
                 !ValidSha40(local.Value.Stdout) || !ValidSha40(latest.Value.Stdout))
                 return Results.StatusCode(503);
-            var behind = RunGit(source, ["rev-list", "--count", "HEAD..origin/" + Branch], TimeSpan.FromSeconds(30));
-            var changed = RunGit(source, ["diff", "--name-only", "HEAD...origin/" + Branch], TimeSpan.FromSeconds(30));
-            var commits = RunGit(source, ["log", "--oneline", "-50", "HEAD..origin/" + Branch], TimeSpan.FromSeconds(30));
+            // Compare against the installed commit when it is known, so
+            // behind_count, changed_files and commits describe what the
+            // installed build is missing -- not what the (already
+            // up-to-date) source checkout is missing. Fall back to HEAD
+            // when the installed commit is unknown or not present locally.
+            var baseRef = installed is not null && ValidSha40(installed) ? installed : "HEAD";
+            var behind = RunGit(source, ["rev-list", "--count", baseRef + "..origin/" + Branch], TimeSpan.FromSeconds(30));
+            var changed = RunGit(source, ["diff", "--name-only", baseRef + "...origin/" + Branch], TimeSpan.FromSeconds(30));
+            var commits = RunGit(source, ["log", "--oneline", "-50", baseRef + "..origin/" + Branch], TimeSpan.FromSeconds(30));
             if (behind is null || changed is null || commits is null ||
-                behind.Value.ExitCode != 0 || changed.Value.ExitCode != 0 || commits.Value.ExitCode != 0 ||
-                !int.TryParse(behind.Value.Stdout, out var behindCount))
+                behind.Value.ExitCode != 0 || changed.Value.ExitCode != 0 || commits.Value.ExitCode != 0)
+            {
+                // The installed commit may not exist in this checkout
+                // (shallow clone, rewritten history); retry from HEAD.
+                behind = RunGit(source, ["rev-list", "--count", "HEAD..origin/" + Branch], TimeSpan.FromSeconds(30));
+                changed = RunGit(source, ["diff", "--name-only", "HEAD...origin/" + Branch], TimeSpan.FromSeconds(30));
+                commits = RunGit(source, ["log", "--oneline", "-50", "HEAD..origin/" + Branch], TimeSpan.FromSeconds(30));
+                if (behind is null || changed is null || commits is null ||
+                    behind.Value.ExitCode != 0 || changed.Value.ExitCode != 0 || commits.Value.ExitCode != 0)
+                    return Results.StatusCode(503);
+            }
+            if (!int.TryParse(behind.Value.Stdout, out var behindCount))
                 return Results.StatusCode(503);
 
             var latestCommit = latest.Value.Stdout;
