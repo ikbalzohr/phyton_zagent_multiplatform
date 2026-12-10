@@ -68,7 +68,11 @@ export class BrowserResourceOwner {
   claim(ctx: ExecutionContext): void {
     const resources = ctx.effective_resources.filter(r => r.kind === 'browser' || r.kind === 'web');
     if (resources.length !== 1) throw new Error('ONE_BROWSER_RESOURCE_REQUIRED');
-    const identity = JSON.stringify([ctx.principal_id, ctx.workspace_id, resources[0]!.resource_id]);
+    // Owner is the (workspace, installation) pair, not the principal: the same
+    // installation owner arrives as Core-internal (windows-management) and as
+    // the OAuth owner principal, and both must share the browser. A different
+    // workspace or installation still cannot claim it.
+    const identity = JSON.stringify([ctx.workspace_id, resources[0]!.resource_id]);
     if (this.owner !== null && identity !== this.owner) throw new Error('BROWSER_RESOURCE_ALREADY_OWNED');
     this.owner = identity;
   }
