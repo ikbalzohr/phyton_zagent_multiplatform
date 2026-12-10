@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Zagent Chrome Bridge",
+  "name": "Zagent Multi Platform Bridge",
   "version": "1.4.0",
   "minimum_chrome_version": "120",
   "description": "Profile-bound pairing and user-scoped authorization bridge for Zagent Web native Chrome automation.",
@@ -21,7 +21,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Zagent Chrome Bridge",
+    "default_title": "Zagent Multi Platform Bridge",
     "default_popup": "popup.html"
   },
   "content_security_policy": {

@@ -438,7 +438,7 @@ export function registerBridgeTools(server: McpServer) {
         bridgeEnvironment: bridgeEnvironment(),
         pairingPending: null,
         userAction:
-          "The intended Chrome profile is open, but its Zagent Chrome Bridge heartbeat has not reached the configured Web bridge. Reload/check the extension and verify its bridge environment/endpoint before pairing.",
+          "The intended Chrome profile is open, but its Zagent Multi Platform Bridge heartbeat has not reached the configured Web bridge. Reload/check the extension and verify its bridge environment/endpoint before pairing.",
       });
     }
 
@@ -509,7 +509,7 @@ export function registerBridgeTools(server: McpServer) {
         return mcpText({
           ok: true, outcome: "profile_selection_required",
           reason: preflight.reason, candidates: preflight.candidates,
-          userAction: "Select/open a Chrome profile with Zagent Chrome Bridge.",
+          userAction: "Select/open a Chrome profile with Zagent Multi Platform Bridge.",
         });
       }
       const selected = preflight.selected;

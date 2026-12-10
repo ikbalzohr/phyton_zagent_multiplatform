@@ -135,7 +135,8 @@ export class NativeChromeManager {
           )
         ) as any;
         const name = String(manifest?.name ?? "").trim();
-        return name === "Zagent Chrome Bridge" ||
+        return name === "Zagent Multi Platform Bridge" ||
+          name === "Zagent Chrome Bridge" ||
           name === "Zohr Chrome Bridge";
       } catch {
         return false;
