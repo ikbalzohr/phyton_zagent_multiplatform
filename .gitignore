@@ -16,6 +16,7 @@
 /agents/web/engine/artifacts/
 /agents/web/engine/data/
 /agents/web/engine/dist/
+/agents/web/engine/ZAGENT.md
 /agents/web/engine/node_modules/
 
 # Local/dev validation outputs and mutable state
