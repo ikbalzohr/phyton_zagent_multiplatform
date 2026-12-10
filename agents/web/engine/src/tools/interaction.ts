@@ -1,15 +1,22 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import { isAgentCursorEnabled, withAgentCursor } from "../browser/AgentCursor.js";
 import { browserManager as B } from "../browser/BrowserManager.js";
 import { mcpText } from "../utils/json.js";
 
 export function registerInteractionTools(server: McpServer): void {
+  // Show the agent cursor only while Zagent is driving the browser; it is
+  // hidden again shortly after each action, so it never sits on the screen
+  // while the user is browsing normally.
+  const cursor = <T>(action: () => Promise<T>) =>
+    withAgentCursor(B.page!, isAgentCursorEnabled(B.settings), action);
+
   server.registerTool("web_click", {
     description: "Click an element matched by selector.",
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().click();
+    await cursor(() => B.page!.locator(selector).first().click());
     B.record("click", { selector });
     return mcpText({ ok: true });
   });
@@ -19,7 +26,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().dblclick();
+    await cursor(() => B.page!.locator(selector).first().dblclick());
     B.record("double_click", { selector });
     return mcpText({ ok: true });
   });
@@ -29,7 +36,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().click({ button: "right" });
+    await cursor(() => B.page!.locator(selector).first().click({ button: "right" }));
     B.record("right_click", { selector });
     return mcpText({ ok: true });
   });
@@ -39,7 +46,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().hover();
+    await cursor(() => B.page!.locator(selector).first().hover());
     B.record("hover", { selector });
     return mcpText({ ok: true });
   });
@@ -49,7 +56,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ source: z.string().min(1), target: z.string().min(1) }),
   }, async ({ source, target }) => {
     await B.ensure();
-    await B.page!.dragAndDrop(source, target);
+    await cursor(() => B.page!.dragAndDrop(source, target));
     B.record("drag_drop", { source, target });
     return mcpText({ ok: true });
   });
@@ -63,7 +70,7 @@ export function registerInteractionTools(server: McpServer): void {
     }),
   }, async ({ selector, text, delayMs }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().pressSequentially(text, { delay: delayMs });
+    await cursor(() => B.page!.locator(selector).first().pressSequentially(text, { delay: delayMs }));
     B.record("type", { selector, text, delayMs });
     return mcpText({ ok: true });
   });
@@ -73,7 +80,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1), value: z.string() }),
   }, async ({ selector, value }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().fill(value);
+    await cursor(() => B.page!.locator(selector).first().fill(value));
     B.record("fill", { selector, value });
     return mcpText({ ok: true });
   });
@@ -83,7 +90,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().clear();
+    await cursor(() => B.page!.locator(selector).first().clear());
     B.record("clear", { selector });
     return mcpText({ ok: true });
   });
@@ -93,7 +100,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().focus();
+    await cursor(() => B.page!.locator(selector).first().focus());
     return mcpText({ ok: true });
   });
 
@@ -102,7 +109,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1), key: z.string().min(1) }),
   }, async ({ selector, key }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().press(key);
+    await cursor(() => B.page!.locator(selector).first().press(key));
     B.record("press", { selector, key });
     return mcpText({ ok: true });
   });
@@ -122,7 +129,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1), value: z.string() }),
   }, async ({ selector, value }) => {
     await B.ensure();
-    const selected = await B.page!.locator(selector).first().selectOption({ value });
+    const selected = await cursor(() => B.page!.locator(selector).first().selectOption({ value }));
     B.record("select", { selector, value });
     return mcpText({ selected });
   });
@@ -132,7 +139,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().check();
+    await cursor(() => B.page!.locator(selector).first().check());
     B.record("check", { selector });
     return mcpText({ ok: true });
   });
@@ -142,7 +149,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().uncheck();
+    await cursor(() => B.page!.locator(selector).first().uncheck());
     B.record("uncheck", { selector });
     return mcpText({ ok: true });
   });
@@ -155,7 +162,7 @@ export function registerInteractionTools(server: McpServer): void {
     }),
   }, async ({ deltaX, deltaY }) => {
     await B.ensure();
-    await B.page!.mouse.wheel(deltaX, deltaY);
+    await cursor(() => B.page!.mouse.wheel(deltaX, deltaY));
     B.record("scroll", { deltaX, deltaY });
     return mcpText({ ok: true });
   });
@@ -165,7 +172,7 @@ export function registerInteractionTools(server: McpServer): void {
     inputSchema: z.object({ selector: z.string().min(1) }),
   }, async ({ selector }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().scrollIntoViewIfNeeded();
+    await cursor(() => B.page!.locator(selector).first().scrollIntoViewIfNeeded());
     return mcpText({ ok: true });
   });
 
@@ -177,7 +184,7 @@ export function registerInteractionTools(server: McpServer): void {
     }),
   }, async ({ selector, paths }) => {
     await B.ensure();
-    await B.page!.locator(selector).first().setInputFiles(paths);
+    await cursor(() => B.page!.locator(selector).first().setInputFiles(paths));
     B.record("upload_file", { selector, paths });
     return mcpText({ ok: true, paths });
   });
@@ -191,7 +198,7 @@ export function registerInteractionTools(server: McpServer): void {
   }, async ({ selector, timeoutMs }) => {
     await B.ensure();
     const downloadPromise = B.page!.waitForEvent("download", { timeout: timeoutMs });
-    await B.page!.locator(selector).first().click();
+    await cursor(() => B.page!.locator(selector).first().click());
     const download = await downloadPromise;
     const output = B.abs(`${B.settings.downloadsDir}/${download.suggestedFilename()}`);
     await download.saveAs(output);

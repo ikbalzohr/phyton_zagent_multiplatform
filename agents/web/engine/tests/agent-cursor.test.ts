@@ -6,6 +6,7 @@ import {
   installAgentCursor,
   isAgentCursorEnabled,
   setAgentCursorVisible,
+  withAgentCursor,
 } from '../src/browser/AgentCursor.js';
 
 test('agent cursor: enabled by default, off when showAgentCursor is false', () => {
@@ -20,6 +21,10 @@ test('agent cursor: init script defines the cursor element and visibility hook',
   assert.ok(AGENT_CURSOR_INIT_SCRIPT.includes('mousemove'));
   assert.ok(AGENT_CURSOR_INIT_SCRIPT.includes('mousedown'));
   assert.ok(AGENT_CURSOR_INIT_SCRIPT.includes('pointer-events:none'));
+});
+
+test('agent cursor: takeover-only, the injected cursor starts hidden', () => {
+  assert.ok(AGENT_CURSOR_INIT_SCRIPT.includes('display:none'));
 });
 
 test('agent cursor: install calls addInitScript and evaluate on the page', async () => {
@@ -54,4 +59,33 @@ test('agent cursor: setAgentCursorVisible evaluates with the visibility flag', a
   };
   await setAgentCursorVisible(page as never, false);
   assert.deepEqual(seen, { visible: false, id: AGENT_CURSOR_ELEMENT_ID });
+});
+
+test('agent cursor: withAgentCursor shows the cursor during the action and hides it after', async () => {
+  const shown: boolean[] = [];
+  const page = {
+    isClosed: () => false,
+    evaluate: async (_fn: unknown, arg: { visible: boolean }) => { shown.push(arg.visible); },
+  };
+  const result = await withAgentCursor(page as never, true, async () => {
+    // The cursor must already be visible while the action runs.
+    assert.deepEqual(shown, [true]);
+    return 'done';
+  }, 5);
+  assert.equal(result, 'done');
+  // After the hide delay the cursor is hidden again.
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(shown, [true, false]);
+});
+
+test('agent cursor: withAgentCursor is a no-op for the cursor when disabled', async () => {
+  const shown: boolean[] = [];
+  const page = {
+    isClosed: () => false,
+    evaluate: async (_fn: unknown, arg: { visible: boolean }) => { shown.push(arg.visible); },
+  };
+  const result = await withAgentCursor(page as never, false, async () => 'done', 5);
+  assert.equal(result, 'done');
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(shown, []);
 });

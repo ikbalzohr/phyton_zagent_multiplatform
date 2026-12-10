@@ -13,14 +13,16 @@ async function shot(name: string | undefined, fullPage: boolean, selector?: stri
   const filename = (name?.trim() || `shot_${Date.now()}.png`).replace(/[\\/:*?"<>|]/g, "_");
   const finalName = filename.toLowerCase().endsWith(".png") ? filename : filename + ".png";
   const output = path.join(B.abs(B.settings.screenshotsDir), finalName);
-  // Hide the agent cursor so it never appears in screenshots, then restore it.
+  // Hide the agent cursor so it never appears in screenshots. The cursor is
+  // takeover-only (hidden while idle), so after the shot it stays hidden
+  // instead of being restored to visible.
   const cursorEnabled = isAgentCursorEnabled(B.settings);
   if (cursorEnabled && B.page) await setAgentCursorVisible(B.page, false);
   try {
     if (selector) await B.page!.locator(selector).first().screenshot({ path: output });
     else await B.page!.screenshot({ path: output, fullPage });
   } finally {
-    if (cursorEnabled && B.page) await setAgentCursorVisible(B.page, true);
+    if (cursorEnabled && B.page) await setAgentCursorVisible(B.page, false);
   }
   return { path: output, fullPage, selector: selector ?? null };
 }
