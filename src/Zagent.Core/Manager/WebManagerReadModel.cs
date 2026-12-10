@@ -106,9 +106,13 @@ public sealed class WebManagerReadModel
     {
         try
         {
+            // web_chrome_launch_status scans every Chrome profile's Secure
+            // Preferences/Preferences plus extension manifests; measured
+            // ~11s on a 15-profile machine, so a 6s timeout always timed
+            // out and left the profile dropdown empty. Allow 30s.
             using var launch = await CallToolForJsonAsync(
                 "web_chrome_launch_status", null, cancellationToken,
-                TimeSpan.FromSeconds(6));
+                TimeSpan.FromSeconds(30));
 
             if (!launch.RootElement.TryGetProperty(
                     "bridgeExtensionProfiles", out var extensions) ||
