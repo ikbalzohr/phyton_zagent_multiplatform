@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlunsplit
 
+from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from .access import AuthorizationError
@@ -139,7 +140,7 @@ def install_routes(server):
     runtime_dir = route._runtime
 
     @app.get("/broker/files/download")
-    async def broker_files_download(request: server.Request):
+    async def broker_files_download(request: Request):
         try:
             token = request.query_params.get("token", "")
             payload = verify_token(token, runtime_dir)
@@ -167,7 +168,7 @@ def install_routes(server):
             return JSONResponse({"error": {"code": "TRANSFER_REQUEST_DENIED"}}, status_code=403)
 
     @app.post("/broker/files/upload")
-    async def broker_files_upload(request: server.Request):
+    async def broker_files_upload(request: Request):
         try:
             token = request.query_params.get("token", "")
             payload = verify_token(token, runtime_dir)
