@@ -188,8 +188,8 @@ def files_read(path: str, encoding: str = "utf-8", start_line: int = 1, end_line
     return _json(fsops.read_text(path, encoding, start_line, end_line))
 
 
-def files_read_bytes_b64(path: str) -> str:
-    return _json(fsops.read_bytes_b64(path))
+def files_read_bytes_b64(path: str, offset: int = 0, length: int | None = None) -> str:
+    return _json(fsops.read_bytes_b64(path, offset, length))
 
 
 def files_search(
@@ -228,6 +228,27 @@ def files_write(
     create_parents: bool = True,
 ) -> str:
     return _json(fsops.write(path, content, encoding, expected_sha256, create_parents))
+
+
+def files_write_bytes_b64(
+    path: str,
+    content_b64: str,
+    expected_sha256: str | None = None,
+    create_parents: bool = True,
+) -> str:
+    return _json(fsops.write_bytes_b64(path, content_b64, expected_sha256, create_parents))
+
+
+def files_write_bytes_b64_chunk(
+    path: str,
+    mode: str,
+    upload_id: str | None = None,
+    chunk_index: int | None = None,
+    total_chunks: int | None = None,
+    chunk_b64: str | None = None,
+    expected_sha256: str | None = None,
+) -> str:
+    return _json(fsops.write_bytes_b64_chunk(path, mode, upload_id, chunk_index, total_chunks, chunk_b64, expected_sha256))
 
 
 def files_append(path: str, content: str, encoding: str = "utf-8") -> str:

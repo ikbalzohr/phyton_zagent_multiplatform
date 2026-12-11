@@ -61,7 +61,8 @@ NATIVE_READ = frozenset({'ping', 'runtime_info', 'get_root', 'exists', 'list', '
     'stat', 'read', 'read_bytes_b64', 'search', 'hash', 'diff', 'syntax_check', 'backup_list',
     'project_instructions'})
 NATIVE_WRITE = frozenset({'write', 'append', 'patch', 'mkdir', 'copy', 'move', 'delete',
-    'backup', 'restore', 'zip', 'unzip', 'project_open'})
+    'backup', 'restore', 'zip', 'unzip', 'project_open',
+    'write_bytes_b64', 'write_bytes_b64_chunk'})
 READ_CONTROLS = frozenset({'workspace_status', 'workspace_list', 'operation_status',
     'operation_list', 'capabilities'})
 WRITE_CONTROLS = frozenset({'workspace_open', 'workspace_switch', 'operation_cancel'})

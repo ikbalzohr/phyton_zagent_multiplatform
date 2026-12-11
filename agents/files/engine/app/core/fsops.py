@@ -7,9 +7,11 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat as statmod
 import tempfile
+import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -354,15 +356,27 @@ def read_text(path: str, encoding: str = "utf-8", start_line: int = 1, end_line:
     }
 
 
-def read_bytes_b64(path: str) -> Dict[str, Any]:
+def read_bytes_b64(path: str, offset: int = 0, length: int | None = None) -> Dict[str, Any]:
     p = resolve(path)
     guard_secret(p)
     if not p.is_file():
         raise ValueError("Path bukan file.")
-    if p.stat().st_size > MAX_READ:
+    size = p.stat().st_size
+    off = int(offset or 0)
+    if off < 0 or off > size:
+        raise ValueError("Offset di luar ukuran file.")
+    if length is None:
+        count = size - off
+    else:
+        count = int(length)
+        if count < 0 or off + count > size:
+            raise ValueError("Length di luar ukuran file.")
+    if count > MAX_READ:
         raise ValueError("File terlalu besar untuk dibaca sebagai Base64.")
-    data = p.read_bytes()
-    return {"path": path, "bytes": len(data), "content_b64": base64.b64encode(data).decode("ascii")}
+    with p.open("rb") as f:
+        f.seek(off)
+        data = f.read(count)
+    return {"path": path, "bytes": len(data), "offset": off, "total_bytes": size, "content_b64": base64.b64encode(data).decode("ascii")}
 
 
 def search(query: str, path: str = ".", glob: str = "*", case_sensitive: bool = False, max_results: int = 200) -> Dict[str, Any]:
@@ -430,6 +444,152 @@ def write(path: str, content: str, encoding: str = "utf-8", expected_sha256: str
         p.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(p, raw, expected_sha256)
     return {"path": rel(p), "bytes": len(raw), "sha256": sha256_bytes(raw), "backup_id": backup_id}
+
+
+def write_bytes_b64(path: str, content_b64: str, expected_sha256: str | None = None, create_parents: bool = True) -> Dict[str, Any]:
+    require_write()
+    p = resolve(path)
+    guard_secret(p)
+    try:
+        raw = base64.b64decode(content_b64, validate=True)
+    except Exception:
+        raise ValueError("Base64 tidak valid.")
+    if len(raw) > MAX_WRITE:
+        raise ValueError("Konten terlalu besar.")
+    if expected_sha256 and not p.exists():
+        raise ValueError("SHA-256 target no longer exists")
+    if p.exists() and expected_sha256:
+        current = sha256_file(p)
+        if current.lower() != expected_sha256.lower():
+            raise ValueError("SHA-256 target berubah; write dibatalkan.")
+    backup_id = backup_before_overwrite(p, "pre_write_bytes_b64")
+    if create_parents:
+        p.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(p, raw, expected_sha256)
+    return {"path": rel(p), "bytes": len(raw), "sha256": sha256_bytes(raw), "backup_id": backup_id}
+
+
+_CHUNK_SIZE = 1024 * 1024
+_UPLOAD_TTL_SECONDS = 3600
+
+
+def _upload_part_path(p: Path, upload_id: str) -> Path:
+    return p.parent / (p.name + ".part-" + upload_id)
+
+
+def _upload_meta_path(p: Path, upload_id: str) -> Path:
+    return p.parent / (p.name + ".part-" + upload_id + ".meta.json")
+
+
+def _cleanup_stale_uploads(directory: Path) -> None:
+    try:
+        now = datetime.now().astimezone()
+        for meta_path in directory.glob("*.part-*.meta.json"):
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                created = datetime.fromisoformat(str(meta.get("created_at", "")))
+                age = (now - created).total_seconds()
+            except Exception:
+                age = _UPLOAD_TTL_SECONDS + 1
+            if age > _UPLOAD_TTL_SECONDS:
+                part_name = meta_path.name[: -len(".meta.json")]
+                try:
+                    (directory / part_name).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                try:
+                    meta_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def write_bytes_b64_chunk(path: str, mode: str, upload_id: str | None = None, chunk_index: int | None = None, total_chunks: int | None = None, chunk_b64: str | None = None, expected_sha256: str | None = None) -> Dict[str, Any]:
+    require_write()
+    p = resolve(path)
+    guard_secret(p)
+    mode = (mode or "").lower()
+    if mode not in ("init", "append", "finalize", "abort"):
+        raise ValueError("Mode harus init, append, finalize, atau abort.")
+    if mode == "init":
+        if not total_chunks or int(total_chunks) < 1:
+            raise ValueError("total_chunks harus >= 1.")
+        if not expected_sha256:
+            raise ValueError("expected_sha256 wajib di init.")
+        _cleanup_stale_uploads(p.parent)
+        new_id = uuid.uuid4().hex
+        part = _upload_part_path(p, new_id)
+        meta_path = _upload_meta_path(p, new_id)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(b"")
+        meta = {"upload_id": new_id, "path": rel(p), "total_chunks": int(total_chunks), "expected_sha256": str(expected_sha256).lower(), "chunk_size": _CHUNK_SIZE, "next_index": 0, "created_at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        return {"upload_id": new_id, "path": rel(p), "total_chunks": int(total_chunks), "chunk_size": _CHUNK_SIZE, "next_index": 0}
+    if not upload_id or not re.fullmatch(r"[0-9a-f]{32}", upload_id):
+        raise ValueError("upload_id tidak valid.")
+    part = _upload_part_path(p, upload_id)
+    meta_path = _upload_meta_path(p, upload_id)
+    if not meta_path.is_file():
+        raise ValueError("Sesi unggah tidak ditemukan.")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("path") != rel(p):
+        raise ValueError("Sesi unggah tidak cocok dengan path.")
+    if mode == "abort":
+        try:
+            part.unlink(missing_ok=True)
+        except Exception:
+            pass
+        try:
+            meta_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return {"upload_id": upload_id, "aborted": True}
+    if mode == "append":
+        if chunk_index is None or chunk_b64 is None:
+            raise ValueError("chunk_index dan chunk_b64 wajib di append.")
+        idx = int(chunk_index)
+        if idx != int(meta["next_index"]):
+            raise ValueError("chunk_index harus berurutan.")
+        try:
+            data = base64.b64decode(chunk_b64, validate=True)
+        except Exception:
+            raise ValueError("Base64 tidak valid.")
+        chunk_size = int(meta["chunk_size"])
+        total = int(meta["total_chunks"])
+        if idx < 0 or idx >= total:
+            raise ValueError("chunk_index melebihi total_chunks.")
+        if idx < total - 1 and len(data) != chunk_size:
+            raise ValueError("Chunk harus tepat 1 MB kecuali chunk terakhir.")
+        if idx == total - 1 and (len(data) == 0 or len(data) > chunk_size):
+            raise ValueError("Chunk terakhir tidak valid.")
+        with part.open("r+b") as f:
+            f.seek(idx * chunk_size)
+            f.write(data)
+        meta["next_index"] = idx + 1
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        return {"upload_id": upload_id, "chunk_index": idx, "bytes_written": len(data), "next_index": idx + 1, "total_chunks": total}
+    total = int(meta["total_chunks"])
+    if int(meta["next_index"]) != total:
+        raise ValueError("Masih ada chunk yang belum diterima.")
+    actual = sha256_file(part)
+    if actual.lower() != str(meta["expected_sha256"]).lower():
+        raise ValueError("SHA-256 file tidak cocok; file tujuan tidak diubah.")
+    raw = part.read_bytes()
+    if len(raw) > MAX_WRITE:
+        raise ValueError("Konten terlalu besar.")
+    backup_id = backup_before_overwrite(p, "pre_write_bytes_b64_chunk")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(p, raw)
+    try:
+        part.unlink(missing_ok=True)
+    except Exception:
+        pass
+    try:
+        meta_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return {"path": rel(p), "bytes": len(raw), "sha256": sha256_bytes(raw), "backup_id": backup_id, "upload_id": upload_id}
 
 
 def append(path: str, content: str, encoding: str = "utf-8") -> Dict[str, Any]:
