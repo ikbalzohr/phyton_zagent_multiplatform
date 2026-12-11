@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlunsplit
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .access import AuthorizationError
 from .identity import internal_token
@@ -158,10 +158,8 @@ def install_routes(server):
                     headers["Content-Disposition"] = resp.headers["content-disposition"]
                 if resp.headers.get("content-length"):
                     headers["Content-Length"] = resp.headers["content-length"]
-                async def _gen():
-                    async for chunk in resp.aiter_bytes(1024 * 1024):
-                        yield chunk
-                return StreamingResponse(_gen(), media_type="application/octet-stream", headers=headers)
+                data = await resp.aread()
+            return Response(content=data, media_type="application/octet-stream", headers=headers)
         except AuthorizationError as exc:
             return JSONResponse({"error": {"code": exc.code if hasattr(exc, "code") else "TRANSFER_TOKEN_DENIED"}}, status_code=getattr(exc, "status", 403))
         except Exception:
