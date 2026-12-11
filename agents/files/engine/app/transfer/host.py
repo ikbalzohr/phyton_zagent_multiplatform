@@ -7,6 +7,9 @@ Byte streaming only; no base64, no 1 MB body cap.
 from __future__ import annotations
 
 import hashlib
+import logging
+
+logger = logging.getLogger(__name__)
 import hmac
 import json
 import os
@@ -96,6 +99,7 @@ def register_routes(mcp):
                 },
             )
         except Exception:
+            logger.exception("transfer download failed")
             return JSONResponse({"error": "TRANSFER_REQUEST_DENIED"}, status_code=403)
 
     @mcp.custom_route("/transfer/upload", methods=["POST"], include_in_schema=False)
@@ -118,7 +122,8 @@ def register_routes(mcp):
                 raise PermissionError("TRANSFER_REQUEST_DENIED")
             if max_bytes < 1:
                 raise PermissionError("TRANSFER_REQUEST_DENIED")
-            fsops.require_write(profile)
+            if profile.get("mode") != "read-write":
+                raise PermissionError("TRANSFER_REQUEST_DENIED")
             target = fsops.resolve(rel_path, profile)
             fsops.guard_secret(target)
             part = target.parent / (target.name + ".part-" + upload_id)
@@ -158,4 +163,5 @@ def register_routes(mcp):
                 return JSONResponse({"error": code}, status_code=400)
             return JSONResponse({"error": "TRANSFER_REQUEST_DENIED"}, status_code=403)
         except Exception:
+            logger.exception("transfer upload failed")
             return JSONResponse({"error": "TRANSFER_REQUEST_DENIED"}, status_code=403)
