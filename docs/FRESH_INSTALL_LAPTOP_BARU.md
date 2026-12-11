@@ -51,8 +51,8 @@ Kalau salah satu di atas belum ada di laptop baru, ambil dulu dari mesin referen
 ## Tahap 0 — Ambil source
 
 ```powershell
-git clone https://github.com/ikbalzohr/phyton_zagent_multiplatform.git D:\3-Ikbalzohr\Agent\phyton_zagent_multiplatform
-cd D:\3-Ikbalzohr\Agent\phyton_zagent_multiplatform
+git clone https://github.com/ikbalzohr/phyton_zagent_multiplatform.git D:\Zagent\phyton_zagent_multiplatform
+cd D:\Zagent\phyton_zagent_multiplatform
 git checkout zagent-v1
 git log --oneline -3
 ```
@@ -63,10 +63,10 @@ Baca dulu: `README.md`, `docs/TOOLCHAIN_REQUIREMENTS.md`, `docs/RELEASE-V1.md`, 
 
 ## Tahap 1 — Validasi dan build (di Windows, dari source root)
 
-Siapkan satu folder evidence **baru di luar source**, misalnya `D:\3-Ikbalzohr\Agent\evidence-fresh-20261211`.
+Siapkan satu folder evidence **baru di luar source**, misalnya `D:\Zagent\evidence-fresh-20261211`.
 
 ```powershell
-& .\packaging\scripts\Invoke-WindowsValidation.ps1 -Dotnet 'dotnet' -EvidenceRoot D:\3-Ikbalzohr\Agent\evidence-fresh-20261211 -RunHarnesses
+& .\packaging\scripts\Invoke-WindowsValidation.ps1 -Dotnet 'dotnet' -EvidenceRoot D:\Zagent\evidence-fresh-20261211 -RunHarnesses
 ```
 
 Script ini menginventarisasi semua `.csproj`, build TestChild dulu, build project satu per satu, dan menjalankan console harness. Hasil subset bukan full acceptance; SKIP/BLOCKED yang tidak terduga adalah error.
@@ -101,7 +101,7 @@ Catatan: `Build-ProductionPayload.ps1` tetap menjalankan known-bug + Chrome cons
 
 ## Tahap 2 — Install
 
-Jalankan Setup/Bundle hasil build ke folder instalasi baru, misalnya `D:\3-Ikbalzohr\Agent\ZohrSystem\Zagent Multi Platform`. Installer memakai engine backup/stage/hash/reconcile yang ada. Jangan install dua produk Zagent sekaligus untuk rollback; dan jangan pakai executable lama ke data baru.
+Jalankan Setup/Bundle hasil build ke folder instalasi baru, misalnya `D:\Zagent\Zagent Multi Platform`. Installer memakai engine backup/stage/hash/reconcile yang ada. Jangan install dua produk Zagent sekaligus untuk rollback; dan jangan pakai executable lama ke data baru.
 
 Fresh install sengaja berstatus **NOT_CONFIGURED** sampai sertifikat TLS CurrentUser dan direktori private owner diprovision. Itu Tahap 3.
 
