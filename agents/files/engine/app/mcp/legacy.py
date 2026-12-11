@@ -251,6 +251,16 @@ def files_write_bytes_b64_chunk(
     return _json(fsops.write_bytes_b64_chunk(path, mode, upload_id, chunk_index, total_chunks, chunk_b64, expected_sha256))
 
 
+def files_transfer_create_download_link(path: str) -> str:
+    from app.transfer import mint as transfer_mint
+    return _json(transfer_mint.create_download_link(path))
+
+
+def files_transfer_create_upload_link(path: str, expected_sha256: str, max_bytes: int) -> str:
+    from app.transfer import mint as transfer_mint
+    return _json(transfer_mint.create_upload_link(path, expected_sha256, max_bytes))
+
+
 def files_append(path: str, content: str, encoding: str = "utf-8") -> str:
     return _json(fsops.append(path, content, encoding))
 

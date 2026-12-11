@@ -758,6 +758,8 @@ async def workflow_control(run_id: str, action: str, request: Request):
 from .allowlist_admin import install_routes as _install_allowlist_routes
 import sys as _sys
 allowlist_routes = _install_allowlist_routes(_sys.modules[__name__])
+from .transfer import install_routes as _install_transfer_routes
+transfer_routes = _install_transfer_routes(_sys.modules[__name__])
 
 
 def run():

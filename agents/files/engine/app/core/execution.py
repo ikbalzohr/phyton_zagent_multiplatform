@@ -23,7 +23,7 @@ from app.paths import CONFIG_DIR, RUNTIME_DIR
 from app.core.diagnostic_events import request_id, traced
 READ = {'ping','runtime_info','get_root','exists','list','tree','stat','read',
         'read_bytes_b64','search','hash','diff','syntax_check','backup_list',
-        'project_instructions',
+        'project_instructions','transfer_create_download_link',
         'cross_profile_capabilities','profile_list','profile_get','profile_default_get','profile_reload',
         'profile_pending_list','profile_request_status'}
 CONTROL = {'ping','runtime_info','get_root','profile_list','profile_get','profile_default_get','profile_reload',

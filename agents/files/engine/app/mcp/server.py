@@ -376,6 +376,8 @@ def files_update_abort(update_id: str):
 # Co-host on the existing Core-owned Files listener; not a discovered MCP tool.
 from app.allowlist.host import install_core_routes
 allowlist_host = install_core_routes(mcp)
+from app.transfer.host import register_routes as register_transfer_routes
+register_transfer_routes(mcp)
 
 
 if __name__ == '__main__':

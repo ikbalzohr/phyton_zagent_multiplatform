@@ -59,10 +59,10 @@ def request_meta(ctx):
 # Deliberately closed native catalog. Commands have a separate owner-managed gate.
 NATIVE_READ = frozenset({'ping', 'runtime_info', 'get_root', 'exists', 'list', 'tree',
     'stat', 'read', 'read_bytes_b64', 'search', 'hash', 'diff', 'syntax_check', 'backup_list',
-    'project_instructions'})
+    'project_instructions', 'transfer_create_download_link'})
 NATIVE_WRITE = frozenset({'write', 'append', 'patch', 'mkdir', 'copy', 'move', 'delete',
     'backup', 'restore', 'zip', 'unzip', 'project_open',
-    'write_bytes_b64', 'write_bytes_b64_chunk'})
+    'write_bytes_b64', 'write_bytes_b64_chunk', 'transfer_create_upload_link'})
 READ_CONTROLS = frozenset({'workspace_status', 'workspace_list', 'operation_status',
     'operation_list', 'capabilities'})
 WRITE_CONTROLS = frozenset({'workspace_open', 'workspace_switch', 'operation_cancel'})
