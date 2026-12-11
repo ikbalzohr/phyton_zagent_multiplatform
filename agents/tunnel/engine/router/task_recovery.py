@@ -41,7 +41,7 @@ def require_available(auth, authorizer, policy_lookup, original_tool=ORIGINAL, o
     else:
         auth.require(original_scope, original_tool)
     grant = authorizer.current_grant(auth)
-    if not {'files:read', 'files:write', original_scope} <= set(grant.get('scopes', [])) or original_tool not in grant.get('tools', []):
+    if not {'files:read', 'files:write', original_scope} <= set(grant.get('scopes', [])) or (original_tool not in grant.get('tools', []) and '*' not in grant.get('tools', [])):
         raise AuthorizationError('TOOL_NOT_AUTHORIZED', 403)
     for name, scope in ((original_tool, original_scope), (TOOL, 'files:write')):
         policy = policy_lookup(name)
