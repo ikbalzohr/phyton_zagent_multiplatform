@@ -44,6 +44,8 @@ public sealed class ArcMapConfigurationWriter
             ["allow_save"] = true,
             ["allow_destructive_operations"] = true,
             ["allow_geoprocessing"] = true,
+            ["allow_headless_print_ready"] = true,
+            ["allow_headless_edit"] = true,
             ["allow_export"] = true,
             ["require_health_check"] = true,
             ["ipc_poll_ms"] = 500,
