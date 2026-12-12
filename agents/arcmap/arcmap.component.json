@@ -69,11 +69,11 @@
     "development_gateway": "19200-19299"
   },
   "public_tools": {
-    "count": 163,
+    "count": 165,
     "stage2": 8,
     "stage3": 20,
     "snapshot": "agents\\arcmap\\runtime-tools.snapshot.json",
-    "registry_capabilities": 163
+    "registry_capabilities": 165
   },
   "paths": {
     "engine_env": "ZAGENT_ARCMAP_ENGINE_ROOT",
@@ -207,6 +207,11 @@
       "status": "DEV_UNIT_TESTED_LIVE_ACCEPTANCE_PENDING",
       "tools": 3,
       "new_total": 163
+    },
+    "headless_cartography": {
+      "status": "DEV_UNIT_TESTED_LIVE_ACCEPTANCE_PENDING",
+      "tools": 2,
+      "new_total": 165
     }
   }
 }
