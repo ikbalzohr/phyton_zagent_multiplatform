@@ -42,6 +42,8 @@ AGENT = load_json("agent_config.json", {
     "allow_save": False,
     "allow_destructive_operations": False,
     "allow_geoprocessing": False,
+    "allow_headless_print_ready": False,
+    "allow_headless_edit": False,
     "allow_export": True,
     "require_health_check": True,
     "command_timeout_seconds": 15,

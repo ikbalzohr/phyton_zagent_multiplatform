@@ -116,7 +116,11 @@ class AgentServices:
                            'operations': ['print_ready_template'],
                            'attached_supported': False,
                            'print_ready_accepted_by_export': False},
-                'mutation': {'supported': False, 'reason': 'UNSUPPORTED_IN_MVP'},
+                'mutation': {'supported': True, 'modes': ['headless'],
+                             'operations': ['legend_trim'],
+                             'attached_supported': False},
+                'frame_qa': {'supported': True, 'modes': ['headless'],
+                             'operations': ['frame_qa']},
                 'ui_control': {'supported': False, 'reason': 'ATTACHED_ONLY_LEGACY_TOOLS'},
             },
             'filesystem_sandbox': False,
@@ -170,6 +174,47 @@ class AgentServices:
                 output_root=output_root, scale=selected_scale, dpi=dpi,
                 main_frame=main_frame, expected_crs=expected_crs,
                 resolved_rules=resolved)
+
+    def headless_legend_trim(self, *, mxd_path, layer_name, data_frame='',
+                             keep_values=None, output_mxd='',
+                             in_place=False):
+        """Authenticated headless legend trim on a disk MXD.
+
+        Removes phantom unique-value classes (or trims to keep_values)
+        through ArcObjects so remaining symbols keep their exact colours
+        and transparency. Never contacts the CURRENT bridge.
+        """
+        from .execution_modes import mxd_error
+        from orchestrator.adapters.file_worker.arcgis_process import ArcGISProcessFileWorker
+        with _HEADLESS_LOCK:
+            ctx = self._inspection_context_locked()
+            if ctx.get('effective_access') != 'write':
+                raise PermissionError('WRITE_SCOPE_REQUIRED')
+            if self.upstream_read_only:
+                return {'ok': False, 'code': 'DEV_UPSTREAM_READ_ONLY'}
+            blocked = self.safety.guard('headless_edit')
+            if blocked:
+                return blocked
+            code = mxd_error(mxd_path)
+            if code:
+                return {'ok': False, 'code': code}
+            worker = ArcGISProcessFileWorker(Path(__file__).resolve().parents[1], timeout_seconds=300)
+            return worker.legend_trim(
+                mxd_path=mxd_path, layer_name=layer_name,
+                data_frame=data_frame, keep_values=keep_values,
+                output_mxd=output_mxd, in_place=in_place)
+
+    def headless_frame_qa(self, *, mxd_path):
+        """Authenticated read-only frame/basemap/legend QA on a disk MXD."""
+        from .execution_modes import mxd_error
+        from orchestrator.adapters.file_worker.arcgis_process import ArcGISProcessFileWorker
+        with _HEADLESS_LOCK:
+            self._inspection_context_locked()
+            code = mxd_error(mxd_path)
+            if code:
+                return {'ok': False, 'code': code}
+            worker = ArcGISProcessFileWorker(Path(__file__).resolve().parents[1], timeout_seconds=300)
+            return worker.frame_qa(mxd_path=mxd_path)
 
     def call(self, action, kind="read", **payload):
         # One UI-bound ArcMap owner; context expiry is rechecked under lock.

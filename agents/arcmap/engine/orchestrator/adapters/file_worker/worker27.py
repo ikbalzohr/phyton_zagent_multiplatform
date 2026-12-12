@@ -388,6 +388,17 @@ def main():
                 "metadata":{"dpi":int(outputs.get("dpi") or 400)},
             })
         result={"ok":True,"artifacts":artifacts}
+    elif op=="legend_trim":
+        from stage2 import headless_cartography
+        result=headless_cartography.legend_trim(
+            args["mxd_path"],args["layer_name"],
+            data_frame=args.get("data_frame") or "",
+            keep_values=args.get("keep_values") or None,
+            output_mxd=args.get("output_mxd") or "",
+            in_place=bool(args.get("in_place")))
+    elif op=="frame_qa":
+        from stage2 import headless_cartography
+        result=headless_cartography.frame_qa(args["mxd_path"])
     else:
         raise ValueError("UNKNOWN_OPERATION: "+str(op))
     _write(res_path,result)

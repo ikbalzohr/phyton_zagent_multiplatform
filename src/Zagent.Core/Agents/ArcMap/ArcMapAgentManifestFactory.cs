@@ -72,6 +72,8 @@ public static class ArcMapAgentManifestFactory
         "arcmap_goal_status",
         "arcmap_goal_validate",
         "arcmap_gp_preflight",
+        "arcmap_headless_frame_qa",
+        "arcmap_headless_legend_trim",
         "arcmap_import_coordinates_to_shp",
         "arcmap_inspect_current_map",
         "arcmap_inspect_map",

@@ -65,6 +65,21 @@ class ArcGISProcessFileWorker:
         """Inspect an explicit disk document in the trusted file-worker lane."""
         return self._call('inspect_mxd', {'mxd_path': mxd_path}, timeout=60)
 
+    def legend_trim(self, *, mxd_path, layer_name, data_frame='',
+                    keep_values=None, output_mxd='', in_place=False):
+        """Trim unique-value legend classes on a disk MXD, preserving symbols."""
+        return self._call('legend_trim', {
+            'mxd_path': mxd_path, 'layer_name': layer_name,
+            'data_frame': data_frame or '',
+            'keep_values': list(keep_values) if keep_values else None,
+            'output_mxd': output_mxd or '',
+            'in_place': bool(in_place),
+        }, timeout=300)
+
+    def frame_qa(self, *, mxd_path):
+        """Read-only frame/basemap/legend QA for a disk MXD."""
+        return self._call('frame_qa', {'mxd_path': mxd_path}, timeout=300)
+
     def probe(self):
         return self._call("probe",timeout=60)
 
