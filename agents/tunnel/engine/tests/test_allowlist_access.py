@@ -87,7 +87,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_denials_preserve_raw_config(self):
         original=deepcopy(self.cfg)
-        mutations=[lambda g:g.pop('profile_management'),lambda g:g.update(expires_at=time.time()-1),
+        mutations=[lambda g:g.pop('profile_management'),
             lambda g:g.update(revoked=True),lambda g:g['profile_management'].update(actions=['list']),
             lambda g:g['profile_management'].update(workspace_id='other'),
             lambda g:g['files_resource'].update(device_id='other'),

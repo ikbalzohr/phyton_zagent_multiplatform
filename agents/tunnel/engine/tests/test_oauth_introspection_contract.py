@@ -79,8 +79,8 @@ class IntrospectionContractTests(unittest.IsolatedAsyncioTestCase):
             await self.authenticate(claims)
         self.assertEqual(error.exception.code, "grant_revoked")
 
-    async def test_revoked_expired_and_missing_local_grants_deny(self):
-        for mutation in ({"revoked": True}, {"expires_at": 0}, None):
+    async def test_revoked_and_missing_local_grants_deny(self):
+        for mutation in ({"revoked": True}, None):
             config = self.config()
             if mutation is None:
                 config["grants"] = {}

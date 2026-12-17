@@ -31,8 +31,7 @@ def capability_for(cap,auth,placement,grant,method):
         or cap['revoked'] is not False or cap['mutations_ready'] is not False
         or type(cap['expires_at']) is not int or not time.time()<cap['expires_at']
         or any(type(cap[k]) is not str or not cap[k] for k in ('key_id','request_key_id','capability_revision'))
-        or grant.get('revoked',False) is not False or type(grant.get('expires_at')) not in (int,float)
-        or not math.isfinite(grant['expires_at']) or not time.time()<grant['expires_at']):
+        or grant.get('revoked',False) is not False):
         raise AuthorizationError('ALLOWLIST_REQUEST_DENIED',403)
     resource=grant.get('files_resource')
     if (type(resource) is not dict or resource.get('kind')!='files'

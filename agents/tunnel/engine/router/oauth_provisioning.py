@@ -57,7 +57,8 @@ def build_readonly_plan(spec: dict) -> dict:
     if spec["hermes_client_id"] == spec["introspection_client_id"]:
         raise ValueError("SEPARATE_CLIENT_IDENTITIES_REQUIRED")
     expiry = spec["grant_expires_at"]
-    if type(expiry) not in (int, float) or not math.isfinite(expiry) or expiry <= 0:
+    if expiry is not None and (type(expiry) not in (int, float)
+            or not math.isfinite(expiry) or expiry <= 0):
         raise ValueError("FINITE_GRANT_EXPIRY_REQUIRED")
     port = spec["redirect_port"]
     if type(port) is not int or not 1024 <= port <= 65535:

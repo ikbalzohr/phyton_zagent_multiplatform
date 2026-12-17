@@ -214,9 +214,8 @@ public sealed record OwnerProfileAdministrationBinding(string PrincipalId, strin
             reason = "GRANT_REVOKED";
             if (grant.GetProperty("revoked").ValueKind != JsonValueKind.False)
                 throw new InvalidDataException("Inactive or mismatched owner capability.");
-            reason = "GRANT_EXPIRY";
-            if (!grant.GetProperty("expires_at").TryGetInt64(out var expiry) || expiry <= now)
-                throw new InvalidDataException("Inactive or mismatched owner capability.");
+            // Owner decision 2026-12-17: grants do not expire; revocation
+            // (checked above) is the only way access ends.
             reason = "BINDING_IDENTIFIERS";
             foreach (var value in new[] { owner.Name, workspaceId, deviceId, installationId })
                 if (value.Length is < 1 or > 256 || string.IsNullOrWhiteSpace(value)) throw new InvalidDataException("Invalid owner binding.");

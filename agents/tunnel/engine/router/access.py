@@ -102,8 +102,8 @@ class ResourceAuthorizer:
                 or c.get("workspace_id") != auth.workspace_id
                 or str(c.get("policy_revision")) != auth.policy_revision):
             raise AuthorizationError("grant_revoked", 403)
-        if grant.get("expires_at") is not None and float(grant["expires_at"]) <= time.time():
-            raise AuthorizationError("grant_revoked", 403)
+        # Owner decision 2026-12-17: grants do not expire. Access ends only
+        # when the grant is revoked (or the user logs out at Keycloak).
         return grant
 
     @traced('auth.token', 'AUTH_INVALID_TOKEN')

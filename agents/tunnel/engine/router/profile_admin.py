@@ -50,8 +50,7 @@ def require_profile_management(auth, placement, authorizer, tool, *, check_autho
             or len(set(cap['actions'])) != len(cap['actions'])
             or tool.removeprefix('files_profile_admin_') not in cap['actions']):
         _deny()
-    expiry = grant.get('expires_at')
-    if type(expiry) not in (int, float) or not math.isfinite(expiry) or expiry <= time.time() or grant.get('revoked', False) is not False:
+    if grant.get('revoked', False) is not False:
         _deny()
     return cap
 
