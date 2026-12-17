@@ -162,9 +162,11 @@ try {
  $property=@($rs.grants.PSObject.Properties | Where-Object Name -CEQ $OwnerPrincipal)
  if ($property.Count -ne 1) {throw 'Exact existing principal required'}
  $grant=$property[0].Value
+ # Owner decision 2026-12-17: grants do not expire; expires_at may be null
+ # or any past/future timestamp. Revocation is the only cutoff.
  if ($grant.revoked -isnot [bool] -or $grant.revoked -ne $false -or
-     ($grant.expires_at -isnot [long] -and $grant.expires_at -isnot [int]) -or
-     $grant.expires_at -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) {throw 'Finite current nonrevoked grant required'}
+     ($null -ne $grant.expires_at -and $grant.expires_at -isnot [long] -and
+      $grant.expires_at -isnot [int] -and $grant.expires_at -isnot [double])) {throw 'Nonrevoked grant required'}
  foreach ($list in @('scopes','tools')) {
   if ($grant.$list -isnot [array] -or $grant.$list.Count -lt 1 -or $grant.$list.Count -gt 512) {throw 'Bounded string list required'}
   $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -243,7 +245,8 @@ try {
  $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bundle)).ToLowerInvariant()
  if ($hash -cne $BundleSha256) {throw 'Raw public bundle acknowledgement mismatch'}
  $stage='pure-planner'
- $expiry=[long][Math]::Min($grant.expires_at,([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+365*86400))
+ $expiryCap=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+365*86400
+ $expiry=[long]$(if ($null -eq $grant.expires_at) {$expiryCap} else {[Math]::Min([double]$grant.expires_at,$expiryCap)})
  $inputs=@{bundle=[Convert]::ToBase64String($bundle);acknowledged_sha256=$hash;placement=@{principal_id=$OwnerPrincipal;workspace_id=$WorkspaceId;device_id=$DeviceId;installation_id=$InstallationId;target_profile_id='agentRoot'};data_root=$data;policy_path=$policyPath;profiles_path=$profilesPath;owner_sid=$identity.User.Value;expires_at=$expiry}
  $oldPython=$env:PYTHONPATH;$oldBytecode=$env:PYTHONDONTWRITEBYTECODE
  try {

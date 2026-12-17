@@ -64,7 +64,6 @@ class FilesResourcePolicyTests(unittest.TestCase):
             lambda c: c["grants"].clear(),
             lambda c: c.update(workspace_id="other"),
             lambda c: c.update(policy_revision="2"),
-            lambda c: c["grants"]["p"].update(expires_at=0),
         ):
             policy = files_policy(); mutate(policy.config)
             with self.assertRaises(AuthorizationError):

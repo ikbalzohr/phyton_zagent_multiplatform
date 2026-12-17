@@ -81,7 +81,7 @@ try {
  }
  $grant.files_resource.device_id=$placement.device_id
  $oldExpiry=$grant.expires_at
- foreach ($bad in @($null,$false,0,'99999999999',@(),@($oldExpiry),@{value=$oldExpiry})) {
+ foreach ($bad in @($false,'99999999999',@(),@($oldExpiry),@{value=$oldExpiry})) {
   $grant.expires_at=$bad;Write-FixtureJson 'tunnel\config\tunnel.json' $tunnel
   Assert-Rejected 'invalid/expired grant expiry' 'owner-grant'
  }

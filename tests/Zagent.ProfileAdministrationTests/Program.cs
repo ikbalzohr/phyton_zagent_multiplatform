@@ -26,9 +26,9 @@ var config = new JsonObject { ["resource_server"] = new JsonObject { ["workspace
     } } }, ["tool_policy"]=policies };
 OwnerProfileAdministrationBinding Parse(JsonObject value) { using var doc = JsonDocument.Parse(value.ToJsonString()); return OwnerProfileAdministrationBinding.Parse(doc.RootElement,"fixture-workspace","fixture-device","fixture-installation",now); }
 var binding = Parse(config);
-foreach (var path in new[] { "revoked", "expires_at", "profile_management", "scopes" }) {
+foreach (var path in new[] { "revoked", "profile_management", "scopes" }) {
     var broken = (JsonObject)config.DeepClone(); var grant = broken["resource_server"]!["grants"]!["fixture-principal"]!;
-    grant[path] = path switch { "revoked" => JsonValue.Create(true), "expires_at" => JsonValue.Create(now), "scopes" => new JsonArray("files:write"), _ => null };
+    grant[path] = path switch { "revoked" => JsonValue.Create(true), "scopes" => new JsonArray("files:write"), _ => null };
     Denies(() => Parse(broken), path);
 }
 var ambiguous = (JsonObject)config.DeepClone();
