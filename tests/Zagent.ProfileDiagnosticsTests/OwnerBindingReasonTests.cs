@@ -32,8 +32,14 @@ internal static class OwnerBindingReasonTests
         await Reject("CAPABILITY_DEVICE", c => Grant(c)["profile_management"]!["device_id"] = "other-fixture");
         await Reject("CAPABILITY_INSTALLATION", c => Grant(c)["profile_management"]!["installation_id"] = "other-fixture");
         await Reject("GRANT_REVOKED", c => Grant(c)["revoked"] = true);
-        await Reject("GRANT_EXPIRY", c => Grant(c)["expires_at"] = Now);
-        await Reject("GRANT_EXPIRY", c => Grant(c).Remove("expires_at"));
+        // Owner decision 2026-12-17: grants do not expire, so a past or
+        // missing expires_at must still parse (revocation is the only cutoff).
+        foreach (var mutate in new Action<JsonObject>[] { c => Grant(c)["expires_at"] = Now, c => Grant(c).Remove("expires_at") }) {
+            var config = Fixture(); mutate(config);
+            using var document = JsonDocument.Parse(config.ToJsonString());
+            var parsed = OwnerProfileAdministrationBinding.Parse(document.RootElement, "fixture-workspace", "fixture-device", "fixture-installation", Now);
+            if (parsed.ExpiresAt != long.MaxValue) throw new Exception("Grant expiry still enforced");
+        }
         await Reject("CAPABILITY_ACTIONS", c => Grant(c)["profile_management"]!["actions"] = new JsonArray("list"));
         await Reject("GRANT_SCOPES", c => Grant(c)["scopes"] = new JsonArray("files:read"));
         await Reject("GRANT_TOOLS", c => Grant(c)["tools"]!.AsArray().RemoveAt(0));

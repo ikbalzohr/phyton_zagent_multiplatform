@@ -272,7 +272,7 @@ public sealed record OwnerProfileAdministrationBinding(string PrincipalId, strin
                     ["resource_id"] = resourceId,
                     ["default_profile_id"] = defaultId,
                     ["allowed_profile_ids"] = new JsonArray(allowed.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
-                }, expiry);
+                }, long.MaxValue); // grants do not expire (owner decision 2026-12-17)
         }
         catch (System.Exception ex)
         {
